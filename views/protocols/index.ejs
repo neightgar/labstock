@@ -26,14 +26,13 @@
     <input class="search-input" type="text" name="search"
       placeholder="<%= t('btn.search') %>" value="<%= query.search || '' %>">
 
-    <select class="select-sm" name="category">
+    <select class="select-sm" name="category" onchange="this.form.submit()">
       <option value="">— <%= t('protocols.allCategories') %> —</option>
       <% categories.forEach(function(cat) { %>
         <option value="<%= cat %>" <%= query.category === cat ? 'selected' : '' %>><%= cat %></option>
       <% }) %>
     </select>
 
-    <button type="submit" class="btn btn-ghost btn-sm"><%= t('btn.filter') %></button>
     <% if (query.search || query.category) { %>
       <a href="/protocols" class="btn btn-ghost btn-sm"><%= t('btn.reset') %></a>
     <% } %>

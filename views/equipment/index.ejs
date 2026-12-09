@@ -35,14 +35,14 @@
     <input class="search-input" type="text" name="search"
       placeholder="<%= t('btn.search') %>" value="<%= query.search || '' %>">
 
-    <select class="select-sm" name="status">
+    <select class="select-sm" name="status" onchange="this.form.submit()">
       <option value="">— <%= t('equipment.allStatuses') %> —</option>
       <option value="WORKING"        <%= query.status === 'WORKING'        ? 'selected' : '' %>><%= t('equipment.status.working') %></option>
       <option value="REPAIR"         <%= query.status === 'REPAIR'         ? 'selected' : '' %>><%= t('equipment.status.repair') %></option>
       <option value="DECOMMISSIONED" <%= query.status === 'DECOMMISSIONED' ? 'selected' : '' %>><%= t('equipment.status.decommissioned') %></option>
     </select>
 
-    <select class="select-sm" name="locationId">
+    <select class="select-sm" name="locationId" onchange="this.form.submit()">
       <option value=""><%= t('reagents.allLocations') %></option>
       <% locations.forEach(loc => { %>
         <option value="<%= loc.id %>" <%= query.locationId == loc.id ? 'selected' : '' %>>
@@ -51,14 +51,13 @@
       <% }) %>
     </select>
 
-    <select class="select-sm" name="manufacturerId">
+    <select class="select-sm" name="manufacturerId" onchange="this.form.submit()">
       <option value=""><%= t('reagents.allManufacturers') %></option>
       <% manufacturers.forEach(m => { %>
         <option value="<%= m.id %>" <%= query.manufacturerId == m.id ? 'selected' : '' %>><%= m.name %></option>
       <% }) %>
     </select>
 
-    <button type="submit" class="btn btn-ghost btn-sm"><%= t('btn.filter') %></button>
     <% if (query.search || query.locationId || query.manufacturerId || query.status) { %>
       <a href="/equipment" class="btn btn-ghost btn-sm"><%= t('btn.reset') %></a>
     <% } %>

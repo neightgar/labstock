@@ -49,16 +49,12 @@
       <option value="all"      <%= currentStatus === '' ? 'selected' : '' %>><%= t('orders.status.all') %></option>
     </select>
 
-    <button type="submit" class="btn btn-ghost btn-sm"><%= t('btn.filter') %></button>
     <% if (query.search || (rawStatus && rawStatus !== 'ACTIVE')) { %>
       <a href="/orders" class="btn btn-ghost btn-sm"><%= t('btn.reset') %></a>
     <% } %>
   </form>
 
   <div class="toolbar-actions">
-    <button type="button" id="btn-select-all" class="btn btn-ghost btn-sm">
-      <%= t('orders.selectAll') %>
-    </button>
     <button type="button" id="btn-export" class="btn btn-ghost btn-sm" disabled>
       ↓ <%= t('orders.exportSelected') %>
     </button>
@@ -215,7 +211,6 @@
   var btnExport   = document.getElementById('btn-export');
   var btnReceived = document.getElementById('btn-received');
   var btnDelete   = document.getElementById('btn-delete');
-  var btnSelAll   = document.getElementById('btn-select-all');
 
   function getChecked() {
     return Array.from(document.querySelectorAll('.row-check:checked')).map(function (cb) { return cb.value; });
@@ -226,7 +221,6 @@
     if (btnExport)   btnExport.disabled   = n === 0;
     if (btnReceived) btnReceived.disabled = n === 0;
     if (btnDelete)   btnDelete.disabled   = n === 0;
-    if (btnSelAll) btnSelAll.textContent = n > 0 ? '<%= t("orders.clearAll") %>' : '<%= t("orders.selectAll") %>';
     if (checkAll) {
       var all = document.querySelectorAll('.row-check');
       checkAll.checked = all.length > 0 && n === all.length;
@@ -265,15 +259,6 @@
       document.querySelectorAll('.row-check').forEach(function (cb) {
         cb.checked = checkAll.checked;
       });
-      updateButtons();
-    });
-  }
-
-  if (btnSelAll) {
-    btnSelAll.addEventListener('click', function () {
-      var all   = document.querySelectorAll('.row-check');
-      var anyOn = getChecked().length > 0;
-      all.forEach(function (cb) { cb.checked = !anyOn; });
       updateButtons();
     });
   }

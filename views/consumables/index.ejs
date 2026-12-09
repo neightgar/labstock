@@ -35,7 +35,7 @@
     <input class="search-input" type="text" name="search"
       placeholder="<%= t('btn.search') %>" value="<%= query.search || '' %>">
 
-    <select class="select-sm" name="typeId">
+    <select class="select-sm" name="typeId" onchange="this.form.submit()">
       <option value=""><%= t('consumables.allTypes') %></option>
       <% itemTypes.forEach(it => { %>
         <option value="<%= it.id %>" <%= query.typeId == it.id ? 'selected' : '' %>>
@@ -44,7 +44,7 @@
       <% }) %>
     </select>
 
-    <select class="select-sm" name="locationId">
+    <select class="select-sm" name="locationId" onchange="this.form.submit()">
       <option value=""><%= t('reagents.allLocations') %></option>
       <% locations.forEach(loc => { %>
         <option value="<%= loc.id %>" <%= query.locationId == loc.id ? 'selected' : '' %>>
@@ -53,20 +53,19 @@
       <% }) %>
     </select>
 
-    <select class="select-sm" name="manufacturerId">
+    <select class="select-sm" name="manufacturerId" onchange="this.form.submit()">
       <option value=""><%= t('reagents.allManufacturers') %></option>
       <% manufacturers.forEach(m => { %>
         <option value="<%= m.id %>" <%= query.manufacturerId == m.id ? 'selected' : '' %>><%= m.name %></option>
       <% }) %>
     </select>
 
-    <select class="select-sm" name="expiry">
+    <select class="select-sm" name="expiry" onchange="this.form.submit()">
       <option value="">— <%= t('reagents.expiryFilter') %> —</option>
       <option value="soon"    <%= query.expiry === 'soon'    ? 'selected' : '' %>><%= t('reagents.expirySoon') %></option>
       <option value="expired" <%= query.expiry === 'expired' ? 'selected' : '' %>><%= t('reagents.expiryExpired') %></option>
     </select>
 
-    <button type="submit" class="btn btn-ghost btn-sm"><%= t('btn.filter') %></button>
     <% if (query.search || query.locationId || query.manufacturerId || query.typeId || query.expiry) { %>
       <a href="/consumables" class="btn btn-ghost btn-sm"><%= t('btn.reset') %></a>
     <% } %>

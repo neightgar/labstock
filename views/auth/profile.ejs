@@ -51,22 +51,6 @@
     </div>
   </div>
 
-  <!-- Telegram -->
-  <div class="settings-card">
-    <div class="settings-card-icon">
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4 20-7z"/><path d="M22 2 11 13"/></svg>
-    </div>
-    <h2 class="settings-card-title"><%= t('auth.profile.telegram') %></h2>
-    <div class="form-stack">
-      <label class="field">
-        <span class="field-label"><%= t('field.telegramChatId') %></span>
-        <input type="text" name="telegramChatId"
-               value="<%= currentUser.telegramChatId || '' %>"
-               placeholder="<%= t('placeholder.telegramChatId') %>">
-      </label>
-    </div>
-  </div>
-
   <!-- Change password -->
   <div class="settings-card">
     <div class="settings-card-icon">
@@ -90,6 +74,89 @@
   </div>
 
 </form>
+
+<!-- Telegram linking (own forms: the profile form above must stay untouched) -->
+<div class="settings-card" style="margin-bottom:24px">
+  <div class="settings-card-icon">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4 20-7z"/><path d="M22 2 11 13"/></svg>
+  </div>
+  <h2 class="settings-card-title"><%= t('auth.profile.telegram') %></h2>
+  <p class="field-hint" style="margin-bottom:12px"><%= t('auth.profile.telegramHint') %></p>
+
+  <% var linkCode = (typeof newLinkCode !== 'undefined' && newLinkCode) ? newLinkCode : null; %>
+
+  <% if (currentUser.telegramChatId) { %>
+    <div class="status-banner" style="margin-bottom:12px">
+      ✓ <%= t('auth.profile.telegramLinked') %>
+      <code style="font-family:var(--font-mono);margin-left:6px"><%= currentUser.telegramChatId %></code>
+    </div>
+  <% } else { %>
+    <div class="alert-banner is-warning" style="margin-bottom:12px">
+      <span><%= t('auth.profile.telegramNotLinked') %></span>
+    </div>
+  <% } %>
+
+  <% if (linkCode) { %>
+    <div class="status-banner" style="margin-bottom:12px">
+      <div><%= t('auth.profile.telegramNewCode') %></div>
+      <div style="display:flex;gap:10px;align-items:center;margin-top:8px;flex-wrap:wrap">
+        <code style="font-family:var(--font-mono);font-size:0.95rem;letter-spacing:0.08em">/link <%= linkCode %></code>
+        <span class="field-hint"><%= t('auth.profile.telegramCodeHint') %></span>
+      </div>
+    </div>
+  <% } %>
+
+  <div style="display:flex;gap:8px;flex-wrap:wrap">
+    <form method="POST" action="/profile/telegram-code" style="margin:0">
+      <button type="submit" class="btn btn-secondary btn-sm"><%= t('auth.profile.telegramGetCode') %></button>
+    </form>
+    <% if (currentUser.telegramChatId) { %>
+      <form method="POST" action="/profile/telegram-unlink" style="margin:0"
+            onsubmit="return confirm('<%= t('auth.profile.telegramUnlinkConfirm') %>')">
+        <button type="submit" class="btn btn-ghost btn-sm"><%= t('auth.profile.telegramUnlink') %></button>
+      </form>
+    <% } %>
+  </div>
+
+  <% if (currentUser.telegramChatId) { %>
+    <hr style="border:none;border-top:1px solid var(--border-subtle);margin:16px 0">
+
+    <form method="POST" action="/profile/telegram-notify" class="form-stack">
+      <label class="checkbox-label">
+        <input type="checkbox" name="notifyLowStock" value="1" <%= currentUser.notifyLowStock ? 'checked' : '' %>>
+        <span><%= t('auth.profile.notifyLowStock') %></span>
+      </label>
+      <label class="checkbox-label">
+        <input type="checkbox" name="notifyExpiring" value="1" <%= currentUser.notifyExpiring ? 'checked' : '' %>>
+        <span><%= t('auth.profile.notifyExpiring') %></span>
+      </label>
+      <label class="checkbox-label">
+        <input type="checkbox" name="notifyOrders" value="1" <%= currentUser.notifyOrders ? 'checked' : '' %>>
+        <span><%= t('auth.profile.notifyOrders') %></span>
+      </label>
+
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label" for="notifyQuietFrom"><%= t('auth.profile.quietFrom') %></label>
+          <input type="number" id="notifyQuietFrom" name="notifyQuietFrom" min="0" max="23" class="form-input"
+                 placeholder="—"
+                 value="<%= currentUser.notifyQuietFrom != null ? currentUser.notifyQuietFrom : '' %>">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="notifyQuietTo"><%= t('auth.profile.quietTo') %></label>
+          <input type="number" id="notifyQuietTo" name="notifyQuietTo" min="0" max="23" class="form-input"
+                 placeholder="—"
+                 value="<%= currentUser.notifyQuietTo != null ? currentUser.notifyQuietTo : '' %>">
+        </div>
+      </div>
+      <p class="field-hint" style="margin:0"><%= t('auth.profile.quietHint') %></p>
+
+      <div>
+        <button type="submit" class="btn btn-secondary btn-sm"><%= t('btn.save') %></button>
+      </div>
+    </form>
+  <% } %>
+</div>
 
 <!-- API Key -->
 <div class="settings-card" style="margin-bottom:40px">

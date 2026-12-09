@@ -263,18 +263,27 @@ All endpoints support filtering, sorting, and pagination. See Swagger for the fu
 ## Telegram Bot
 
 1. Create a bot via [@BotFather](https://t.me/BotFather) and copy the token
-2. Paste the token in `/admin` → Telegram Bot section
-3. Enable the bot and save
-4. Each user sends `/start` to the bot and enters their username to link the account
+2. Paste the token in `/admin` → Telegram Bot section, enable the bot and save
+3. Set the daily notification schedule (cron, default `0 9 * * *`) in the same section
+4. Each user links the account securely: **/profile → Telegram Notifications → Get linking code**, then sends `/link CODE` to the bot (the code is valid for 15 minutes and shown once). `/unlink` or the admin panel detaches it
+
+Per-user options (low stock, expiring items, overdue deliveries, quiet hours) are in the same profile card. The admin panel lists linked accounts, sends a test message and restarts the bot.
+
+If `APP_URL` is configured, bot replies and daily digests contain direct links to item cards in the Web UI.
 
 **Commands:**
 
 | Command | Description |
 |---------|-------------|
+| `/link <code>` | Link the account with a one-time code from the profile |
+| `/unlink` | Detach Telegram from the account |
 | `/low` | Items below minimum stock |
 | `/expiring` | Items expiring within 30 days |
 | `/search <query>` | Full-text search |
-| `/orders` | Current order list |
+| `/find <query>` | Search by supplier, catalog number, invoice or model |
+| `/orders` | Active orders with quantities and suppliers |
+| `/stats` | Inventory summary |
+| `/edit` | Change the quantity of a reagent or consumable |
 | `/help` | List of commands |
 
 ---

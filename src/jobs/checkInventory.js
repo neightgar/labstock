@@ -2,8 +2,13 @@ const cron = require("node-cron");
 const prisma = require("../utils/prisma");
 const { sendTelegramMessage } = require("../services/telegram");
 const { bt } = require("../services/botI18n");
+const { getSetting } = require("../services/settings");
+const { itemLink, pageLink } = require("../utils/appUrl");
 
-const EXPIRY_WINDOW_DAYS = 7;
+const EXPIRY_WINDOW_DAYS  = 7;
+const DEFAULT_NOTIFY_CRON = "0 9 * * *"; // daily at 09:00
+
+let job = null;
 
 function formatDate(date) {
   return new Date(date).toISOString().split("T")[0];
@@ -23,6 +28,24 @@ function groupByWs(items) {
   return map;
 }
 
+/**
+ * Quiet hours: both bounds are required (0–23); the window may cross midnight.
+ * Returns false when quiet hours are not configured.
+ */
+function isQuietNow(user) {
+  const from = user?.notifyQuietFrom;
+  const to   = user?.notifyQuietTo;
+  if (from == null || to == null || from === to) return false;
+
+  const hour = new Date().getHours();
+  return from < to ? (hour >= from && hour < to) : (hour >= from || hour < to);
+}
+
+/** " · https://…" suffix for a message line, empty when APP_URL is not set. */
+function linkSuffix(url) {
+  return url ? ` \u00B7 ${url}` : "";
+}
+
 async function checkOverdueOrders() {
   try {
     const today = new Date();
@@ -35,7 +58,12 @@ async function checkOverdueOrders() {
         status:          "ACTIVE", // received orders are fulfilled, not overdue
       },
       include: {
-        creator: { select: { id: true, telegramChatId: true, language: true } },
+        creator: {
+          select: {
+            id: true, telegramChatId: true, language: true,
+            notifyOrders: true, notifyQuietFrom: true, notifyQuietTo: true,
+          },
+        },
       },
     });
 
@@ -51,13 +79,19 @@ async function checkOverdueOrders() {
 
     for (const { user, items } of Object.values(byUser)) {
       if (!user?.telegramChatId) continue;
+      if (user.notifyOrders === false) continue;
+      if (isQuietNow(user)) continue;
+
       const lang = user.language || "ru";
       const lines = [lang === "en" ? "⚠️ Delivery overdue:" : "⚠️ Срок поставки истёк:"];
+
       for (const item of items) {
-        const name = (lang === "en" && item.nameEn) ? item.nameEn : item.nameRu;
-        const date = formatDate(item.deliveryDate);
-        lines.push(`• ${name} | ${item.quantity} ${item.unit} | ${date}`);
+        lines.push(`• ${getName(item, lang)} | ${item.quantity} ${item.unit} | ${formatDate(item.deliveryDate)}`);
       }
+
+      const ordersUrl = pageLink("orders");
+      if (ordersUrl) lines.push("", ordersUrl);
+
       await sendTelegramMessage(user.telegramChatId, lines.join("\n"));
     }
   } catch (err) {
@@ -69,16 +103,16 @@ async function checkInventory() {
   try {
     const expiryLimit = new Date(Date.now() + EXPIRY_WINDOW_DAYS * 24 * 60 * 60 * 1000);
 
-    // Load all workspaces for label lookup
+    // Workspace labels for grouped output
     const allWorkspaces = await prisma.workspace.findMany({ orderBy: { id: "asc" } });
     const wmap = Object.fromEntries(allWorkspaces.map((w) => [w.id, w]));
 
-    // Fetch all potentially affected items in parallel (across all workspaces)
+    // Items that can be low or expiring (across workspaces)
     const [reagents, consumables] = await Promise.all([
       prisma.reagent.findMany({
         where: { deletedAt: null },
         select: {
-          nameRu: true, nameEn: true,
+          id: true, nameRu: true, nameEn: true,
           quantity: true, minQuantity: true, unit: true,
           expiryDate: true, workspaceId: true,
         },
@@ -86,48 +120,55 @@ async function checkInventory() {
       prisma.consumable.findMany({
         where: { deletedAt: null },
         select: {
-          nameRu: true, nameEn: true,
+          id: true, nameRu: true, nameEn: true,
           quantity: true, minQuantity: true, unit: true,
           expiryDate: true, workspaceId: true,
         },
       }),
     ]);
 
-    // Send to each user with a linked Telegram chat
+    // Linked users with their notification preferences
     const users = await prisma.user.findMany({
       where: { telegramChatId: { not: null } },
       select: {
         telegramChatId: true, language: true, role: true,
+        notifyLowStock: true, notifyExpiring: true,
+        notifyQuietFrom: true, notifyQuietTo: true,
         workspaceMembers: { select: { workspaceId: true } },
       },
     });
 
     for (const user of users) {
+      if (!user.notifyLowStock && !user.notifyExpiring) continue;
+      if (isQuietNow(user)) continue;
+
       const lang   = user.language || "ru";
       const chatId = user.telegramChatId;
 
-      // Determine which workspace IDs this user should see
-      let visibleWsIds; // null = all workspaces (admin)
-      if (user.role === "admin") {
-        visibleWsIds = null;
-      } else {
+      // null = all workspaces (admin)
+      let visibleWsIds = null;
+      if (user.role !== "admin") {
         visibleWsIds = new Set(user.workspaceMembers.map((m) => m.workspaceId));
-        if (visibleWsIds.size === 0) continue; // user has no workspaces
+        if (visibleWsIds.size === 0) continue;
       }
 
-      const inScope = (item) =>
-        visibleWsIds === null || visibleWsIds.has(item.workspaceId);
+      const inScope = (item) => visibleWsIds === null || visibleWsIds.has(item.workspaceId);
 
       const scopedReagents    = reagents.filter(inScope);
       const scopedConsumables = consumables.filter(inScope);
 
-      // Low stock
-      const lowReagents    = scopedReagents.filter(r => r.minQuantity != null && r.quantity <= r.minQuantity);
-      const lowConsumables = scopedConsumables.filter(c => c.minQuantity != null && c.quantity <= c.minQuantity);
-
-      // Expiring soon
-      const expiringReagents    = scopedReagents.filter(r => r.expiryDate && new Date(r.expiryDate) <= expiryLimit);
-      const expiringConsumables = scopedConsumables.filter(c => c.expiryDate && new Date(c.expiryDate) <= expiryLimit);
+      const lowReagents = user.notifyLowStock
+        ? scopedReagents.filter((r) => r.minQuantity != null && r.quantity <= r.minQuantity)
+        : [];
+      const lowConsumables = user.notifyLowStock
+        ? scopedConsumables.filter((c) => c.minQuantity != null && c.quantity <= c.minQuantity)
+        : [];
+      const expiringReagents = user.notifyExpiring
+        ? scopedReagents.filter((r) => r.expiryDate && new Date(r.expiryDate) <= expiryLimit)
+        : [];
+      const expiringConsumables = user.notifyExpiring
+        ? scopedConsumables.filter((c) => c.expiryDate && new Date(c.expiryDate) <= expiryLimit)
+        : [];
 
       const hasAlerts =
         lowReagents.length > 0 || lowConsumables.length > 0 ||
@@ -140,21 +181,27 @@ async function checkInventory() {
 
       const lines = [bt(lang, "bot.notify.subject")];
 
+      const renderLow = (item, type) =>
+        `\u2014 ${getName(item, lang)}: ${item.quantity} / ${bt(lang, "bot.notify.min")} ${item.minQuantity} ${item.unit}` +
+        linkSuffix(itemLink(type, item.id));
+
+      const renderExpiring = (item, type) =>
+        `\u2014 ${getName(item, lang)}: ${bt(lang, "bot.notify.until")} ${formatDate(item.expiryDate)}` +
+        linkSuffix(itemLink(type, item.id));
+
       if (multiWs) {
-        // Group alerts by workspace
         const allLow = [
-          ...lowReagents.map(r => ({ ...r, _type: "reagent" })),
-          ...lowConsumables.map(c => ({ ...c, _type: "consumable" })),
+          ...lowReagents.map((r) => ({ ...r, _type: "reagent" })),
+          ...lowConsumables.map((c) => ({ ...c, _type: "consumable" })),
         ];
         const allExpiring = [
-          ...expiringReagents.map(r => ({ ...r, _type: "reagent" })),
-          ...expiringConsumables.map(c => ({ ...c, _type: "consumable" })),
+          ...expiringReagents.map((r) => ({ ...r, _type: "reagent" })),
+          ...expiringConsumables.map((c) => ({ ...c, _type: "consumable" })),
         ];
 
-        // Collect all workspace IDs that appear in alerts
         const alertWsIds = new Set([
-          ...allLow.map(i => i.workspaceId),
-          ...allExpiring.map(i => i.workspaceId),
+          ...allLow.map((i) => i.workspaceId),
+          ...allExpiring.map((i) => i.workspaceId),
         ]);
 
         for (const wsId of alertWsIds) {
@@ -162,42 +209,28 @@ async function checkInventory() {
           const wsLabel = ws ? (lang === "en" && ws.nameEn ? ws.nameEn : ws.nameRu) : `#${wsId}`;
           lines.push("\n\u{1F4C1} " + wsLabel);
 
-          const wsLow      = allLow.filter(i => i.workspaceId === wsId);
-          const wsExpiring = allExpiring.filter(i => i.workspaceId === wsId);
+          const wsLow      = allLow.filter((i) => i.workspaceId === wsId);
+          const wsExpiring = allExpiring.filter((i) => i.workspaceId === wsId);
 
           if (wsLow.length > 0) {
             lines.push(bt(lang, "bot.notify.lowStock"));
-            for (const item of wsLow) {
-              lines.push(`\u2014 ${getName(item, lang)}: ${item.quantity} / \u043C\u0438\u043D. ${item.minQuantity} ${item.unit}`);
-            }
+            wsLow.forEach((item) => lines.push(renderLow(item, item._type)));
           }
           if (wsExpiring.length > 0) {
             lines.push(bt(lang, "bot.notify.expiring"));
-            for (const item of wsExpiring) {
-              lines.push(`\u2014 ${getName(item, lang)}: \u0434\u043E ${formatDate(item.expiryDate)}`);
-            }
+            wsExpiring.forEach((item) => lines.push(renderExpiring(item, item._type)));
           }
         }
       } else {
-        // Single workspace — flat list (original format)
         if (lowReagents.length > 0 || lowConsumables.length > 0) {
           lines.push("\n" + bt(lang, "bot.notify.lowStock"));
-          for (const r of lowReagents) {
-            lines.push(`\u2014 ${getName(r, lang)}: ${r.quantity} / \u043C\u0438\u043D. ${r.minQuantity} ${r.unit}`);
-          }
-          for (const c of lowConsumables) {
-            lines.push(`\u2014 ${getName(c, lang)}: ${c.quantity} / \u043C\u0438\u043D. ${c.minQuantity} ${c.unit}`);
-          }
+          lowReagents.forEach((r) => lines.push(renderLow(r, "reagent")));
+          lowConsumables.forEach((c) => lines.push(renderLow(c, "consumable")));
         }
-
         if (expiringReagents.length > 0 || expiringConsumables.length > 0) {
           lines.push("\n" + bt(lang, "bot.notify.expiring"));
-          for (const r of expiringReagents) {
-            lines.push(`\u2014 ${getName(r, lang)}: \u0434\u043E ${formatDate(r.expiryDate)}`);
-          }
-          for (const c of expiringConsumables) {
-            lines.push(`\u2014 ${getName(c, lang)}: \u0434\u043E ${formatDate(c.expiryDate)}`);
-          }
+          expiringReagents.forEach((r) => lines.push(renderExpiring(r, "reagent")));
+          expiringConsumables.forEach((c) => lines.push(renderExpiring(c, "consumable")));
         }
       }
 
@@ -208,13 +241,37 @@ async function checkInventory() {
   }
 }
 
-function startInventoryCheckJob() {
-  // Run every day at 09:00
-  cron.schedule("0 9 * * *", () => {
-    checkInventory();
-    checkOverdueOrders();
-  });
-  console.log("[checkInventory] Daily 09:00 job scheduled.");
+/** Cron expression for daily notifications (BOT_NOTIFY_CRON), validated. */
+async function getNotifyCron() {
+  const value = await getSetting("BOT_NOTIFY_CRON");
+  try {
+    if (value && cron.validate(value)) return value;
+  } catch (_) {
+    // invalid cron in settings — fall back to the default
+  }
+  return DEFAULT_NOTIFY_CRON;
 }
 
-module.exports = { checkInventory, checkOverdueOrders, startInventoryCheckJob };
+/** (Re)schedule the daily job — call it again after BOT_NOTIFY_CRON changes. */
+async function startInventoryCheckJob() {
+  try {
+    const expression = await getNotifyCron();
+
+    if (job) job.stop();
+    job = cron.schedule(expression, () => {
+      checkInventory();
+      checkOverdueOrders();
+    });
+
+    console.log(`[checkInventory] Notification job scheduled at ${expression}`);
+  } catch (err) {
+    console.error("[checkInventory] Cannot schedule notification job:", err.message);
+  }
+}
+
+module.exports = {
+  checkInventory,
+  checkOverdueOrders,
+  startInventoryCheckJob,
+  getNotifyCron,
+};

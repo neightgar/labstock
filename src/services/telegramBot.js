@@ -1,17 +1,20 @@
 const prisma = require("../utils/prisma");
 const { sendTelegramMessage } = require("./telegram");
-const { getSetting } = require("./settings");
+const { getSetting, setSetting } = require("./settings");
 const { bt } = require("./botI18n");
 const { search } = require("./search");
 const { parseChange, applyChange } = require("../utils/unitConverter");
 const { logAudit } = require("../middleware/audit");
+const { itemLink, pageLink } = require("../utils/appUrl");
 
 const POLLING_INTERVAL_MS = 5000;
 const EXPIRY_WINDOW_DAYS  = 30; // /expiring command window
 const EDIT_TIMEOUT_MS     = 5 * 60 * 1000; // 5 minutes
+const MAX_LIST_ITEMS      = 20; // items listed per command
 
-const userStates  = new Map(); // chatId -> { step }
-const userLangs   = new Map(); // chatId -> lang (cache)
+const UPDATE_OFFSET_KEY = "BOT_LAST_UPDATE_ID"; // survives restarts
+
+const userStates  = new Map(); // chatId -> { step, lang }
 const editSessions = new Map(); // chatId -> edit state
 
 let lastUpdateId    = 0;
@@ -34,15 +37,9 @@ async function getUserByChatId(chatId) {
   });
 }
 
-async function getUserLang(chatId) {
-  const cached = userLangs.get(String(chatId));
-  if (cached) return cached;
-  const user = await getUserByChatId(chatId);
-  if (user) {
-    userLangs.set(String(chatId), user.language || "ru");
-    return user.language || "ru";
-  }
-  return "ru";
+/** Best-effort UI language before the account is linked. */
+function langFromMessage(message) {
+  return message?.from?.language_code === "en" ? "en" : "ru";
 }
 
 function getName(item, lang) {
@@ -109,6 +106,122 @@ async function answerCallbackQuery(id) {
   await telegramRequest("answerCallbackQuery", { callback_query_id: id });
 }
 
+// ── Telegram linking (one-time code from the web profile) ─
+
+const LINK_MAX_ATTEMPTS = 5;
+
+function normalizeLinkCode(raw) {
+  return String(raw || "").replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+}
+
+/**
+ * Link a Telegram chat to an account using a one-time code generated in the
+ * web profile. Codes are case-insensitive and expire after 15 minutes.
+ */
+async function linkAccountByCode(chatId, rawCode) {
+  const code = normalizeLinkCode(rawCode);
+  if (code.length < 6 || code.length > 12) return { ok: false, reason: "invalid" };
+
+  const user = await prisma.user.findFirst({
+    where: {
+      telegramLinkCode: code,
+      telegramLinkCodeExpiresAt: { gt: new Date() },
+    },
+  });
+
+  if (!user) {
+    const stale = await prisma.user.findFirst({ where: { telegramLinkCode: code } });
+    return { ok: false, reason: stale ? "expired" : "invalid" };
+  }
+
+  // One Telegram chat can be linked to a single account
+  await prisma.user.updateMany({
+    where: { telegramChatId: String(chatId), id: { not: user.id } },
+    data: { telegramChatId: null },
+  });
+
+  await prisma.user.update({
+    where: { id: user.id },
+    data: {
+      telegramChatId: String(chatId),
+      telegramLinkCode: null,
+      telegramLinkCodeExpiresAt: null,
+    },
+  });
+
+  await logAudit(user.id, "user", user.id, "TELEGRAM_LINK", { source: "telegram_bot" });
+  return { ok: true, user };
+}
+
+/** Remove the Telegram link from the current account. */
+async function unlinkAccount(chatId, user) {
+  if (!user || !user.telegramChatId) return false;
+
+  await prisma.user.update({
+    where: { id: user.id },
+    data: { telegramChatId: null, telegramLinkCode: null, telegramLinkCodeExpiresAt: null },
+  });
+
+  await logAudit(user.id, "user", user.id, "TELEGRAM_UNLINK", { chatId: String(chatId) });
+  return true;
+}
+
+function linkErrorKey(reason) {
+  return reason === "expired" ? "bot.link.expired" : "bot.link.invalid";
+}
+
+// ── Shared formatting helpers ─────────────────────────────
+
+function typeLabel(entityType, lang) {
+  return bt(lang, entityType === "consumable" ? "bot.type.consumable" : "bot.type.reagent");
+}
+
+/** "text · https://app/entity/id" — link is omitted when APP_URL is not set. */
+function withLink(text, entityType, id) {
+  const url = itemLink(entityType, id);
+  return url ? `${text} \u00B7 ${url}` : text;
+}
+
+/** Link to the web search page for a query, or "" when APP_URL is not set. */
+function searchUrl(query) {
+  const base = pageLink("search");
+  return base ? `${base}?q=${encodeURIComponent(query)}` : "";
+}
+
+/** Template params for the "current state" prompt. */
+function stateParams(item, lang) {
+  return {
+    name: getName(item, lang),
+    type: typeLabel(item.entityType, lang),
+    qty:  item.quantity,
+    unit: item.unit,
+  };
+}
+
+/** Reagents and consumables the user may edit, matched by RU/EN name. */
+async function searchEditableItems(query, wsFilter, limit = 10) {
+  const where = {
+    deletedAt: null,
+    OR: [{ nameRu: { contains: query } }, { nameEn: { contains: query } }],
+    ...wsFilter,
+  };
+  const select = {
+    id: true, nameRu: true, nameEn: true, quantity: true, unit: true, workspaceId: true,
+  };
+
+  const [reagents, consumables] = await Promise.all([
+    prisma.reagent.findMany({ where, select, orderBy: { nameRu: "asc" }, take: limit }),
+    prisma.consumable.findMany({ where, select, orderBy: { nameRu: "asc" }, take: limit }),
+  ]);
+
+  return [
+    ...reagents.map((r) => ({ ...r, entityType: "reagent" })),
+    ...consumables.map((c) => ({ ...c, entityType: "consumable" })),
+  ]
+    .sort((a, b) => a.nameRu.localeCompare(b.nameRu))
+    .slice(0, limit);
+}
+
 // ── /edit state machine ───────────────────────────────────
 
 function clearEditSession(chatId) {
@@ -146,23 +259,14 @@ async function handleEditStep(chatId, text, user, lang) {
 
   resetEditTimer(chatId, lang);
 
-  // ── step: search ──────────────────────────────────────
+  // ── step: search (reagents and consumables) ───────────
   if (sess.step === "search") {
     const query = text.trim();
     const isAdmin    = user.role === "admin";
     const workspaces = await getWorkspaces(user);
     const wsFilter   = wsBotWhere(workspaces, isAdmin);
 
-    const candidates = await prisma.reagent.findMany({
-      where: {
-        deletedAt: null,
-        OR: [{ nameRu: { contains: query } }, { nameEn: { contains: query } }],
-        ...wsFilter,
-      },
-      select: { id: true, nameRu: true, nameEn: true, quantity: true, unit: true },
-      orderBy: { nameRu: "asc" },
-      take: 10,
-    });
+    const candidates = await searchEditableItems(query, wsFilter);
 
     if (candidates.length === 0) {
       await sendTelegramMessage(chatId, bt(lang, "bot.edit.notFound"));
@@ -172,11 +276,7 @@ async function handleEditStep(chatId, text, user, lang) {
     if (candidates.length === 1) {
       sess.selected = candidates[0];
       sess.step = "change";
-      await sendTelegramMessage(chatId, bt(lang, "bot.edit.currentState", {
-        name: getName(candidates[0], lang),
-        qty:  candidates[0].quantity,
-        unit: candidates[0].unit,
-      }));
+      await sendTelegramMessage(chatId, bt(lang, "bot.edit.currentState", stateParams(candidates[0], lang)));
       return true;
     }
 
@@ -184,7 +284,7 @@ async function handleEditStep(chatId, text, user, lang) {
     sess.step = "select";
     const lines = [bt(lang, "bot.edit.multipleFound")];
     candidates.forEach((c, i) => {
-      lines.push(`${i + 1}. ${getName(c, lang)} — ${c.quantity} ${c.unit}`);
+      lines.push(`${i + 1}. ${getName(c, lang)} — ${c.quantity} ${c.unit} (${typeLabel(c.entityType, lang)})`);
     });
     lines.push(bt(lang, "bot.edit.enterNumber"));
     await sendTelegramMessage(chatId, lines.join("\n"));
@@ -200,11 +300,7 @@ async function handleEditStep(chatId, text, user, lang) {
     }
     sess.selected = sess.candidates[n - 1];
     sess.step = "change";
-    await sendTelegramMessage(chatId, bt(lang, "bot.edit.currentState", {
-      name: getName(sess.selected, lang),
-      qty:  sess.selected.quantity,
-      unit: sess.selected.unit,
-    }));
+    await sendTelegramMessage(chatId, bt(lang, "bot.edit.currentState", stateParams(sess.selected, lang)));
     return true;
   }
 
@@ -225,16 +321,13 @@ async function handleEditStep(chatId, text, user, lang) {
       sess.step   = "confirm";
       await sendTelegramMessage(chatId, bt(lang, "bot.edit.confirm", {
         name:   getName(sess.selected, lang),
+        type:   typeLabel(sess.selected.entityType, lang),
         oldQty: sess.selected.quantity,
         unit:   sess.selected.unit,
         newQty,
       }));
     } catch (err) {
-      await sendTelegramMessage(chatId, err.message + "\n" + bt(lang, "bot.edit.currentState", {
-        name: getName(sess.selected, lang),
-        qty:  sess.selected.quantity,
-        unit: sess.selected.unit,
-      }));
+      await sendTelegramMessage(chatId, err.message + "\n" + bt(lang, "bot.edit.currentState", stateParams(sess.selected, lang)));
     }
     return true;
   }
@@ -259,19 +352,25 @@ async function handleEditStep(chatId, text, user, lang) {
     const { selected, change } = sess;
     clearEditSession(chatId);
 
-    await prisma.reagent.update({
+    // Consumables keep an integer quantity
+    const newQty = selected.entityType === "consumable"
+      ? Math.max(0, Math.round(change.newQty))
+      : change.newQty;
+
+    const model = selected.entityType === "consumable" ? prisma.consumable : prisma.reagent;
+    await model.update({
       where: { id: selected.id },
-      data:  { quantity: change.newQty },
+      data:  { quantity: newQty },
     });
 
-    await logAudit(user.id, "reagent", selected.id, "update", {
-      quantity: { from: selected.quantity, to: change.newQty },
+    await logAudit(user.id, selected.entityType, selected.id, "UPDATE", {
+      quantity: { from: selected.quantity, to: newQty },
       source: "telegram_bot",
     });
 
     await sendTelegramMessage(chatId, bt(lang, "bot.edit.done", {
       name:   getName(selected, lang),
-      newQty: change.newQty,
+      newQty,
       unit:   selected.unit,
     }));
     return true;
@@ -282,26 +381,21 @@ async function handleEditStep(chatId, text, user, lang) {
 
 // ── Command handlers ──────────────────────────────────────
 
-async function handleStart(chatId) {
+async function handleStart(chatId, message) {
   const user = await getUserByChatId(chatId);
-  const lang = user ? (user.language || "ru") : "ru";
+  const lang = user ? (user.language || "ru") : langFromMessage(message);
 
   if (user) {
-    userLangs.set(String(chatId), lang);
     userStates.delete(String(chatId));
     await sendTelegramMessage(chatId, bt(lang, "bot.start.welcome", { name: user.displayName }));
     return;
   }
 
-  userStates.set(String(chatId), { step: "awaiting_username" });
-  await sendTelegramMessage(chatId, bt("ru", "bot.start.askUsername"));
+  userStates.set(String(chatId), { step: "awaiting_link_code", lang, attempts: 0 });
+  await sendTelegramMessage(chatId, bt(lang, "bot.start.askCode"));
 }
 
-async function handleLow(chatId) {
-  const lang = await getUserLang(chatId);
-  const user = await getUserByChatId(chatId);
-  if (!user) return;
-
+async function handleLow(chatId, user, lang) {
   const isAdmin  = user.role === "admin";
   const workspaces = await getWorkspaces(user);
   const wmap     = Object.fromEntries(workspaces.map((w) => [w.id, w]));
@@ -311,12 +405,12 @@ async function handleLow(chatId) {
   const [reagents, consumables] = await Promise.all([
     prisma.reagent.findMany({
       where: { deletedAt: null, minQuantity: { not: null }, ...where },
-      select: { nameRu: true, nameEn: true, quantity: true, minQuantity: true, unit: true, workspaceId: true },
+      select: { id: true, nameRu: true, nameEn: true, quantity: true, minQuantity: true, unit: true, workspaceId: true },
       orderBy: { nameRu: "asc" },
     }),
     prisma.consumable.findMany({
       where: { deletedAt: null, minQuantity: { not: null }, ...where },
-      select: { nameRu: true, nameEn: true, quantity: true, minQuantity: true, unit: true, workspaceId: true },
+      select: { id: true, nameRu: true, nameEn: true, quantity: true, minQuantity: true, unit: true, workspaceId: true },
       orderBy: { nameRu: "asc" },
     }),
   ]);
@@ -346,32 +440,36 @@ async function handleLow(chatId) {
       const gConsumables = g.filter(i => i._type === "consumable");
       if (gReagents.length > 0) {
         lines.push(bt(lang, "bot.low.reagents"));
-        for (const r of gReagents) lines.push(`\u2014 ${getName(r, lang)}: ${r.quantity} / \u043C\u0438\u043D. ${r.minQuantity} ${r.unit}`);
+        for (const r of gReagents) {
+          lines.push(withLink(`\u2014 ${getName(r, lang)}: ${r.quantity} / ${bt(lang, "bot.notify.min")} ${r.minQuantity} ${r.unit}`, "reagent", r.id));
+        }
       }
       if (gConsumables.length > 0) {
         lines.push(bt(lang, "bot.low.consumables"));
-        for (const c of gConsumables) lines.push(`\u2014 ${getName(c, lang)}: ${c.quantity} / \u043C\u0438\u043D. ${c.minQuantity} ${c.unit}`);
+        for (const c of gConsumables) {
+          lines.push(withLink(`\u2014 ${getName(c, lang)}: ${c.quantity} / ${bt(lang, "bot.notify.min")} ${c.minQuantity} ${c.unit}`, "consumable", c.id));
+        }
       }
     }
   } else {
     if (lowReagents.length > 0) {
       lines.push("\n" + bt(lang, "bot.low.reagents"));
-      for (const r of lowReagents) lines.push(`\u2014 ${getName(r, lang)}: ${r.quantity} / \u043C\u0438\u043D. ${r.minQuantity} ${r.unit}`);
+      for (const r of lowReagents) {
+        lines.push(withLink(`\u2014 ${getName(r, lang)}: ${r.quantity} / ${bt(lang, "bot.notify.min")} ${r.minQuantity} ${r.unit}`, "reagent", r.id));
+      }
     }
     if (lowConsumables.length > 0) {
       lines.push("\n" + bt(lang, "bot.low.consumables"));
-      for (const c of lowConsumables) lines.push(`\u2014 ${getName(c, lang)}: ${c.quantity} / \u043C\u0438\u043D. ${c.minQuantity} ${c.unit}`);
+      for (const c of lowConsumables) {
+        lines.push(withLink(`\u2014 ${getName(c, lang)}: ${c.quantity} / ${bt(lang, "bot.notify.min")} ${c.minQuantity} ${c.unit}`, "consumable", c.id));
+      }
     }
   }
 
   await sendTelegramMessage(chatId, lines.join("\n"));
 }
 
-async function handleExpiring(chatId) {
-  const lang  = await getUserLang(chatId);
-  const user  = await getUserByChatId(chatId);
-  if (!user) return;
-
+async function handleExpiring(chatId, user, lang) {
   const isAdmin  = user.role === "admin";
   const workspaces = await getWorkspaces(user);
   const wmap     = Object.fromEntries(workspaces.map((w) => [w.id, w]));
@@ -382,12 +480,12 @@ async function handleExpiring(chatId) {
   const [reagents, consumables] = await Promise.all([
     prisma.reagent.findMany({
       where: { deletedAt: null, expiryDate: { not: null, lte: limit }, ...where },
-      select: { nameRu: true, nameEn: true, expiryDate: true, workspaceId: true },
+      select: { id: true, nameRu: true, nameEn: true, expiryDate: true, workspaceId: true },
       orderBy: { expiryDate: "asc" },
     }),
     prisma.consumable.findMany({
       where: { deletedAt: null, expiryDate: { not: null, lte: limit }, ...where },
-      select: { nameRu: true, nameEn: true, expiryDate: true, workspaceId: true },
+      select: { id: true, nameRu: true, nameEn: true, expiryDate: true, workspaceId: true },
       orderBy: { expiryDate: "asc" },
     }),
   ]);
@@ -414,32 +512,36 @@ async function handleExpiring(chatId) {
       const gConsumables = g.filter(i => i._type === "consumable");
       if (gReagents.length > 0) {
         lines.push(bt(lang, "bot.expiring.reagents"));
-        for (const r of gReagents) lines.push(`\u2014 ${getName(r, lang)}: \u0434\u043E ${formatDate(r.expiryDate)}`);
+        for (const r of gReagents) {
+          lines.push(withLink(`\u2014 ${getName(r, lang)}: ${bt(lang, "bot.notify.until")} ${formatDate(r.expiryDate)}`, "reagent", r.id));
+        }
       }
       if (gConsumables.length > 0) {
         lines.push(bt(lang, "bot.expiring.consumables"));
-        for (const c of gConsumables) lines.push(`\u2014 ${getName(c, lang)}: \u0434\u043E ${formatDate(c.expiryDate)}`);
+        for (const c of gConsumables) {
+          lines.push(withLink(`\u2014 ${getName(c, lang)}: ${bt(lang, "bot.notify.until")} ${formatDate(c.expiryDate)}`, "consumable", c.id));
+        }
       }
     }
   } else {
     if (reagents.length > 0) {
       lines.push("\n" + bt(lang, "bot.expiring.reagents"));
-      for (const r of reagents) lines.push(`\u2014 ${getName(r, lang)}: \u0434\u043E ${formatDate(r.expiryDate)}`);
+      for (const r of reagents) {
+        lines.push(withLink(`\u2014 ${getName(r, lang)}: ${bt(lang, "bot.notify.until")} ${formatDate(r.expiryDate)}`, "reagent", r.id));
+      }
     }
     if (consumables.length > 0) {
       lines.push("\n" + bt(lang, "bot.expiring.consumables"));
-      for (const c of consumables) lines.push(`\u2014 ${getName(c, lang)}: \u0434\u043E ${formatDate(c.expiryDate)}`);
+      for (const c of consumables) {
+        lines.push(withLink(`\u2014 ${getName(c, lang)}: ${bt(lang, "bot.notify.until")} ${formatDate(c.expiryDate)}`, "consumable", c.id));
+      }
     }
   }
 
   await sendTelegramMessage(chatId, lines.join("\n"));
 }
 
-async function handleSearch(chatId, query) {
-  const lang = await getUserLang(chatId);
-  const user = await getUserByChatId(chatId);
-  if (!user) return;
-
+async function handleSearch(chatId, query, user, lang) {
   if (!query || query.trim().length < 2) {
     await sendTelegramMessage(chatId, bt(lang, "bot.search.usage"));
     return;
@@ -535,14 +637,13 @@ async function handleSearch(chatId, query) {
     }
   }
 
+  const webSearch = searchUrl(query.trim());
+  if (webSearch) lines.push("", webSearch);
+
   await sendTelegramMessage(chatId, lines.join("\n"));
 }
 
-async function handleOrders(chatId) {
-  const lang = await getUserLang(chatId);
-  const user = await getUserByChatId(chatId);
-  if (!user) return;
-
+async function handleOrders(chatId, user, lang) {
   const isAdmin    = user.role === "admin";
   const workspaces = await getWorkspaces(user);
   const wmap       = Object.fromEntries(workspaces.map((w) => [w.id, w]));
@@ -550,31 +651,243 @@ async function handleOrders(chatId) {
   // Received orders are history — the bot reports only active ones
   const where      = { status: "ACTIVE", ...wsBotWhere(workspaces, isAdmin) };
 
-  const count = await prisma.orderItem.count({ where });
+  const items = await prisma.orderItem.findMany({
+    where,
+    select: {
+      nameRu: true, nameEn: true, quantity: true, unit: true,
+      supplier: true, invoiceNumber: true, workspaceId: true,
+    },
+    orderBy: { createdAt: "asc" },
+    take: MAX_LIST_ITEMS + 1,
+  });
 
-  if (count === 0) {
+  if (items.length === 0) {
     await sendTelegramMessage(chatId, bt(lang, "bot.orders.title") + "\n\n" + bt(lang, "bot.orders.empty"));
     return;
   }
 
-  if (!multiWs) {
-    await sendTelegramMessage(chatId, bt(lang, "bot.orders.title") + "\n\n" + bt(lang, "bot.orders.count", { count }));
-    return;
+  const shown = items.slice(0, MAX_LIST_ITEMS);
+  const lines = [bt(lang, "bot.orders.title")];
+
+  const renderItem = (item) => {
+    const parts = [`\u2014 ${getName(item, lang)}: ${item.quantity} ${item.unit}`];
+    if (item.supplier) parts.push(item.supplier);
+    if (item.invoiceNumber) parts.push(`№${item.invoiceNumber}`);
+    return parts.join(" \u00B7 ");
+  };
+
+  if (multiWs) {
+    const groups = groupByWs(shown);
+    for (const wsId of Object.keys(groups)) {
+      const ws = wmap[Number(wsId)];
+      lines.push("\n\u{1F4C1} " + (ws ? wsName(ws, lang) : `#${wsId}`));
+      groups[wsId].forEach((item) => lines.push(renderItem(item)));
+    }
+  } else {
+    shown.forEach((item) => lines.push(renderItem(item)));
   }
 
-  // Multi-workspace: show count per workspace
-  const lines = [bt(lang, "bot.orders.title")];
-  for (const ws of workspaces) {
-    const wsCount = await prisma.orderItem.count({ where: { workspaceId: ws.id, status: "ACTIVE" } });
-    if (wsCount > 0) {
-      lines.push(`\u{1F4C1} ${wsName(ws, lang)}: ${bt(lang, "bot.orders.count", { count: wsCount })}`);
-    }
+  if (items.length > MAX_LIST_ITEMS) {
+    lines.push("\n" + bt(lang, "bot.list.more", { count: items.length - MAX_LIST_ITEMS }));
   }
+
+  const ordersUrl = pageLink("orders");
+  if (ordersUrl) lines.push("", ordersUrl);
+
   await sendTelegramMessage(chatId, lines.join("\n"));
 }
 
-async function handleHelp(chatId) {
-  const lang = await getUserLang(chatId);
+async function handleStats(chatId, user, lang) {
+  const isAdmin    = user.role === "admin";
+  const workspaces = await getWorkspaces(user);
+  const where      = wsBotWhere(workspaces, isAdmin);
+  const limitDate  = new Date(Date.now() + EXPIRY_WINDOW_DAYS * 24 * 60 * 60 * 1000);
+
+  const [reagents, consumables, equipment, protocols, orders] = await Promise.all([
+    prisma.reagent.findMany({
+      where: { deletedAt: null, ...where },
+      select: { quantity: true, minQuantity: true, expiryDate: true },
+    }),
+    prisma.consumable.findMany({
+      where: { deletedAt: null, ...where },
+      select: { quantity: true, minQuantity: true, expiryDate: true },
+    }),
+    prisma.equipment.count({ where: { deletedAt: null, ...where } }),
+    prisma.protocol.count({ where: { deletedAt: null, ...where } }),
+    prisma.orderItem.count({ where: { status: "ACTIVE", ...where } }),
+  ]);
+
+  const stock    = [...reagents, ...consumables];
+  const low      = stock.filter((i) => i.minQuantity != null && i.quantity <= i.minQuantity).length;
+  const expiring = stock.filter((i) => i.expiryDate && new Date(i.expiryDate) <= limitDate).length;
+
+  const lines = [
+    bt(lang, "bot.stats.title"),
+    "",
+    bt(lang, "bot.stats.reagents",    { count: reagents.length }),
+    bt(lang, "bot.stats.consumables", { count: consumables.length }),
+    bt(lang, "bot.stats.equipment",   { count: equipment }),
+    bt(lang, "bot.stats.protocols",   { count: protocols }),
+    bt(lang, "bot.stats.orders",      { count: orders }),
+    "",
+    bt(lang, "bot.stats.low",      { count: low }),
+    bt(lang, "bot.stats.expiring", { count: expiring }),
+  ];
+
+  await sendTelegramMessage(chatId, lines.join("\n"));
+}
+
+async function handleFind(chatId, query, user, lang) {
+  const q = String(query || "").trim();
+
+  if (q.length < 2) {
+    await sendTelegramMessage(chatId, bt(lang, "bot.find.usage"));
+    return;
+  }
+
+  const isAdmin    = user.role === "admin";
+  const workspaces = await getWorkspaces(user);
+  const where      = wsBotWhere(workspaces, isAdmin);
+  const match      = { contains: q };
+
+  const [reagents, consumables, equipment, orders] = await Promise.all([
+    prisma.reagent.findMany({
+      where: {
+        deletedAt: null, ...where,
+        OR: [
+          { catalogNumber: match },
+          { supplierCatalogNumber: match },
+          { manufacturer: { name: match } },
+          { supplier: { name: match } },
+        ],
+      },
+      select: {
+        nameRu: true, nameEn: true, catalogNumber: true, quantity: true, unit: true,
+        manufacturer: { select: { name: true } },
+        supplier: { select: { name: true } },
+      },
+      take: 8,
+    }),
+    prisma.consumable.findMany({
+      where: {
+        deletedAt: null, ...where,
+        OR: [
+          { catalogNumber: match },
+          { supplierCatalogNumber: match },
+          { lotNumber: match },
+          { manufacturer: { name: match } },
+          { supplier: { name: match } },
+        ],
+      },
+      select: {
+        nameRu: true, nameEn: true, catalogNumber: true, quantity: true, unit: true,
+        manufacturer: { select: { name: true } },
+        supplier: { select: { name: true } },
+      },
+      take: 8,
+    }),
+    prisma.equipment.findMany({
+      where: {
+        deletedAt: null, ...where,
+        OR: [
+          { model: match },
+          { serialNumber: match },
+          { supplierCatalogNumber: match },
+          { manufacturer: { name: match } },
+          { supplier: { name: match } },
+        ],
+      },
+      select: {
+        nameRu: true, nameEn: true, model: true, serialNumber: true,
+        manufacturer: { select: { name: true } },
+        supplier: { select: { name: true } },
+      },
+      take: 8,
+    }),
+    prisma.orderItem.findMany({
+      where: {
+        status: "ACTIVE", ...where,
+        OR: [
+          { catalogNumber: match },
+          { supplierCatalogNumber: match },
+          { supplier: match },
+          { invoiceNumber: match },
+          { manufacturer: match },
+        ],
+      },
+      select: {
+        nameRu: true, nameEn: true, quantity: true, unit: true,
+        supplier: true, invoiceNumber: true, catalogNumber: true,
+      },
+      take: 8,
+    }),
+  ]);
+
+  const total = reagents.length + consumables.length + equipment.length + orders.length;
+
+  if (total === 0) {
+    await sendTelegramMessage(chatId, bt(lang, "bot.find.title", { query: q }) + "\n\n" + bt(lang, "bot.find.empty"));
+    return;
+  }
+
+  const detail = (...parts) => parts.filter(Boolean).join(" \u00B7 ");
+  const lines  = [bt(lang, "bot.find.title", { query: q })];
+
+  if (reagents.length > 0) {
+    lines.push("\n" + bt(lang, "bot.find.reagents"));
+    reagents.forEach((r) => {
+      lines.push(`\u2014 ${getName(r, lang)}: ${detail(
+        r.catalogNumber,
+        r.manufacturer && r.manufacturer.name,
+        r.supplier && r.supplier.name,
+        `${r.quantity} ${r.unit}`,
+      )}`);
+    });
+  }
+
+  if (consumables.length > 0) {
+    lines.push("\n" + bt(lang, "bot.find.consumables"));
+    consumables.forEach((c) => {
+      lines.push(`\u2014 ${getName(c, lang)}: ${detail(
+        c.catalogNumber,
+        c.manufacturer && c.manufacturer.name,
+        c.supplier && c.supplier.name,
+        `${c.quantity} ${c.unit}`,
+      )}`);
+    });
+  }
+
+  if (equipment.length > 0) {
+    lines.push("\n" + bt(lang, "bot.find.equipment"));
+    equipment.forEach((e) => {
+      lines.push(`\u2014 ${getName(e, lang)}: ${detail(
+        e.model,
+        e.serialNumber,
+        e.manufacturer && e.manufacturer.name,
+        e.supplier && e.supplier.name,
+      )}`);
+    });
+  }
+
+  if (orders.length > 0) {
+    lines.push("\n" + bt(lang, "bot.find.orders"));
+    orders.forEach((o) => {
+      lines.push(`\u2014 ${getName(o, lang)}: ${detail(
+        `${o.quantity} ${o.unit}`,
+        o.supplier,
+        o.catalogNumber,
+        o.invoiceNumber && `№${o.invoiceNumber}`,
+      )}`);
+    });
+  }
+
+  const webSearch = searchUrl(q);
+  if (webSearch) lines.push("", webSearch);
+
+  await sendTelegramMessage(chatId, lines.join("\n"));
+}
+
+async function handleHelp(chatId, lang) {
   await sendTelegramMessage(chatId, bt(lang, "bot.help.text"));
 }
 
@@ -584,25 +897,24 @@ async function handleConversationStep(chatId, text) {
   const state = userStates.get(String(chatId));
   if (!state) return false;
 
-  if (state.step === "awaiting_username") {
-    const username = text.trim();
-    const user = await prisma.user.findUnique({ where: { username } });
+  if (state.step === "awaiting_link_code") {
+    const lang = state.lang || "ru";
 
-    if (!user) {
-      await sendTelegramMessage(chatId, bt("ru", "bot.start.notFound", { username }));
+    state.attempts = (state.attempts || 0) + 1;
+    if (state.attempts > LINK_MAX_ATTEMPTS) {
+      userStates.delete(String(chatId));
+      await sendTelegramMessage(chatId, bt(lang, "bot.link.tooMany"));
       return true;
     }
 
-    await prisma.user.update({
-      where: { id: user.id },
-      data: { telegramChatId: String(chatId) },
-    });
+    const result = await linkAccountByCode(chatId, text);
+    if (result.ok) {
+      userStates.delete(String(chatId));
+      await sendTelegramMessage(chatId, bt(lang, "bot.link.success", { name: result.user.displayName }));
+      return true;
+    }
 
-    userLangs.set(String(chatId), user.language || "ru");
-    userStates.delete(String(chatId));
-
-    const lang = user.language || "ru";
-    await sendTelegramMessage(chatId, bt(lang, "bot.start.linked", { name: user.displayName }));
+    await sendTelegramMessage(chatId, bt(lang, linkErrorKey(result.reason)));
     return true;
   }
 
@@ -611,14 +923,50 @@ async function handleConversationStep(chatId, text) {
 
 // ── Main message processor ────────────────────────────────
 
+/**
+ * "/low@labstock_bot arg" → { command: "/low", args: "arg" }
+ * Plain text (no slash) → { command: null, args: text }
+ */
+function parseCommand(text) {
+  const raw = String(text || "").trim();
+  if (!raw.startsWith("/")) return { command: null, args: raw };
+
+  const spaceIdx = raw.search(/\s/);
+  const token    = spaceIdx === -1 ? raw : raw.slice(0, spaceIdx);
+  const args     = spaceIdx === -1 ? "" : raw.slice(spaceIdx + 1).trim();
+
+  // Group chats address the bot as /command@bot_username
+  return { command: token.split("@")[0].toLowerCase(), args };
+}
+
 async function processMessage(message) {
   const chatId = message.chat && message.chat.id;
   const text   = message.text ? message.text.trim() : "";
 
   if (!chatId || !text) return;
 
-  if (text === "/start" || text.startsWith("/start ")) {
-    await handleStart(chatId);
+  const { command, args } = parseCommand(text);
+
+  if (command === "/start") {
+    await handleStart(chatId, message);
+    return;
+  }
+
+  // /link works before the account is linked (and can rebind a chat)
+  if (command === "/link") {
+    if (!args) {
+      await sendTelegramMessage(chatId, bt(langFromMessage(message), "bot.link.usage"));
+      return;
+    }
+
+    const result = await linkAccountByCode(chatId, args);
+    if (result.ok) {
+      userStates.delete(String(chatId));
+      const userLang = result.user.language || "ru";
+      await sendTelegramMessage(chatId, bt(userLang, "bot.link.success", { name: result.user.displayName }));
+    } else {
+      await sendTelegramMessage(chatId, bt(langFromMessage(message), linkErrorKey(result.reason)));
+    }
     return;
   }
 
@@ -626,29 +974,39 @@ async function processMessage(message) {
 
   const user = await getUserByChatId(chatId);
   if (!user) {
-    const lang = await getUserLang(chatId);
-    await sendTelegramMessage(chatId, bt(lang, "bot.unauthorized"));
+    await sendTelegramMessage(chatId, bt(langFromMessage(message), "bot.unauthorized"));
     return;
   }
 
   const lang = user.language || "ru";
-  userLangs.set(String(chatId), lang);
 
-  // Route to /edit state machine: /cancel always, non-commands when session active
-  if (text === "/cancel" || (editSessions.has(String(chatId)) && !text.startsWith("/"))) {
+  if (command === "/unlink") {
+    const done = await unlinkAccount(chatId, user);
+    await sendTelegramMessage(chatId, bt(lang, done ? "bot.unlink.done" : "bot.unlink.notLinked"));
+    return;
+  }
+
+  // /cancel works everywhere; free text is routed to the active /edit session
+  if (command === "/cancel") {
+    if (editSessions.has(String(chatId))) await handleEditStep(chatId, "/cancel", user, lang);
+    else await sendTelegramMessage(chatId, bt(lang, "bot.edit.nothingToCancel"));
+    return;
+  }
+
+  if (!command && editSessions.has(String(chatId))) {
     if (await handleEditStep(chatId, text, user, lang)) return;
   }
 
-  if (text === "/edit")     { await handleEditStart(chatId, lang); return; }
-  if (text === "/low")      { await handleLow(chatId);             return; }
-  if (text === "/expiring") { await handleExpiring(chatId);        return; }
-  if (text === "/orders")   { await handleOrders(chatId);          return; }
-  if (text === "/help")     { await handleHelp(chatId);            return; }
-
-  if (text.startsWith("/search")) {
-    const query = text.slice("/search".length).trim();
-    await handleSearch(chatId, query);
-    return;
+  switch (command) {
+    case "/edit":     await handleEditStart(chatId, lang);              return;
+    case "/low":      await handleLow(chatId, user, lang);              return;
+    case "/expiring": await handleExpiring(chatId, user, lang);         return;
+    case "/orders":   await handleOrders(chatId, user, lang);           return;
+    case "/stats":    await handleStats(chatId, user, lang);            return;
+    case "/find":     await handleFind(chatId, args, user, lang);       return;
+    case "/help":     await handleHelp(chatId, lang);                   return;
+    case "/search":   await handleSearch(chatId, args, user, lang);     return;
+    default: break;
   }
 
   await sendTelegramMessage(chatId, bt(lang, "bot.unknown"));
@@ -682,6 +1040,11 @@ async function pollTelegramUpdates() {
       lastUpdateId = update.update_id + 1;
       if (update.message)        await processMessage(update.message);
       if (update.callback_query) await answerCallbackQuery(update.callback_query.id);
+    }
+
+    // Persist the offset so a restart does not replay already answered messages
+    if (payload.result.length > 0) {
+      await setSetting(UPDATE_OFFSET_KEY, String(lastUpdateId));
     }
   } catch (err) {
     console.error("[Telegram] Polling failed:", err);
@@ -726,6 +1089,39 @@ async function testTelegramConnectivity(token) {
   }
 }
 
+/**
+ * Telegram keeps updates for 24 hours. Without a persisted offset a restart
+ * replays old messages (and could repeat an already confirmed /edit).
+ * On a fresh start the current backlog is skipped via offset=-1.
+ */
+async function initUpdateOffset(token) {
+  const saved = await getSetting(UPDATE_OFFSET_KEY);
+  if (saved) {
+    const parsed = parseInt(saved, 10);
+    if (Number.isInteger(parsed) && parsed > 0) {
+      lastUpdateId = parsed;
+      return;
+    }
+  }
+
+  try {
+    const res = await fetch(`https://api.telegram.org/bot${token}/getUpdates?offset=-1&limit=1`);
+    if (!res.ok) return;
+
+    const payload = await res.json();
+    const updates = Array.isArray(payload.result) ? payload.result : [];
+    const last    = updates[updates.length - 1];
+
+    if (last) {
+      lastUpdateId = last.update_id + 1;
+      await setSetting(UPDATE_OFFSET_KEY, String(lastUpdateId));
+      console.log(`[Telegram] Skipping message backlog up to update ${last.update_id}`);
+    }
+  } catch (err) {
+    console.warn("[Telegram] Cannot initialise update offset:", err.message);
+  }
+}
+
 async function startTelegramBotPolling() {
   const botActive = await getSetting("BOT_ACTIVE");
   const botToken  = await getSetting("BOT_TOKEN");
@@ -741,7 +1137,9 @@ async function startTelegramBotPolling() {
     return;
   }
 
-  activeToken  = botToken;
+  activeToken = botToken;
+  await initUpdateOffset(botToken);
+
   pollingTimer = setInterval(() => { pollTelegramUpdates(); }, POLLING_INTERVAL_MS);
   console.log("[Telegram] Bot polling started.");
 }
@@ -764,4 +1162,8 @@ module.exports = {
   stopTelegramBotPolling,
   testTelegramConnectivity,
   isBotPolling,
+  parseCommand,
+  processMessage,
+  linkAccountByCode,
+  unlinkAccount,
 };

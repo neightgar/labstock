@@ -1,10 +1,13 @@
 const { createRouter } = require("../utils/router");
+const cron    = require("node-cron");
 const bcrypt  = require("bcrypt");
 const prisma  = require("../utils/prisma");
 const { requireAdmin } = require("../middleware/auth");
 const { logAudit }     = require("../middleware/audit");
 const { getSetting, setSetting, invalidateSettingsCache } = require("../services/settings");
 const updates = require("../services/updates");
+const { sendTelegramMessage } = require("../services/telegram");
+const { startInventoryCheckJob } = require("../jobs/checkInventory");
 const {
   startTelegramBotPolling,
   stopTelegramBotPolling,
@@ -20,7 +23,7 @@ router.use(requireAdmin);
 // ── Helpers ───────────────────────────────────────────────
 
 async function loadAdminData() {
-  const [users, workspaces, botToken, botActive, updateStatus] = await Promise.all([
+  const [users, workspaces, botToken, botActive, updateStatus, linkedUsers, notifyCron] = await Promise.all([
     prisma.user.findMany({ orderBy: { id: "asc" } }),
     prisma.workspace.findMany({
       orderBy: { id: "asc" },
@@ -40,8 +43,17 @@ async function loadAdminData() {
     getSetting("BOT_TOKEN"),
     getSetting("BOT_ACTIVE"),
     updates.getStatus(),
+    prisma.user.findMany({
+      where: { telegramChatId: { not: null } },
+      select: {
+        id: true, username: true, displayName: true,
+        telegramChatId: true, language: true, role: true,
+      },
+      orderBy: { id: "asc" },
+    }),
+    getSetting("BOT_NOTIFY_CRON"),
   ]);
-  return { users, workspaces, botToken, botActive, updateStatus };
+  return { users, workspaces, botToken, botActive, updateStatus, linkedUsers, notifyCron };
 }
 
 async function loadUserFormRefs() {
@@ -62,7 +74,7 @@ async function syncUserWorkspaces(userId, workspaceIds) {
 
 // ── GET /admin ────────────────────────────────────────────
 router.get("/", async (req, res) => {
-  const { users, workspaces, botToken, botActive, updateStatus } = await loadAdminData();
+  const { users, workspaces, botToken, botActive, updateStatus, linkedUsers, notifyCron } = await loadAdminData();
 
   res.render("admin/index", {
     users,
@@ -71,6 +83,8 @@ router.get("/", async (req, res) => {
     botActive: botActive === "true",
     botRunning: isBotPolling(),
     update:    updateStatus,
+    linkedUsers,
+    notifyCron: notifyCron || "",
     success: req.query.success || null,
     error:   req.query.error   || null,
   });
@@ -269,25 +283,82 @@ router.post("/workspaces/:id/delete", async (req, res) => {
 
 // ── POST /admin/bot ───────────────────────────────────────
 router.post("/bot", async (req, res) => {
-  const { botToken, botActive } = req.body || {};
-  const isActive = botActive === "1" || botActive === "true";
+  const { botToken, botActive, notifyCron } = req.body || {};
+  const isActive  = botActive === "1" || botActive === "true";
+  const cronValue = (notifyCron || "").trim();
+
+  // Empty = default schedule; anything else must be a valid cron expression
+  if (cronValue && !cron.validate(cronValue)) {
+    return res.redirect("/admin?error=invalid_cron");
+  }
 
   try {
     await setSetting("BOT_TOKEN",  botToken?.trim() || "");
     await setSetting("BOT_ACTIVE", isActive ? "true" : "false");
+    await setSetting("BOT_NOTIFY_CRON", cronValue || null);
     invalidateSettingsCache();
 
-    // Restart bot with new settings
+    // Restart bot and reschedule daily notifications with the new settings
     stopTelegramBotPolling();
     if (isActive && botToken?.trim()) {
       await startTelegramBotPolling();
     }
+    await startInventoryCheckJob();
 
     res.redirect("/admin?success=bot_saved");
   } catch (err) {
     console.error("[admin] bot settings save failed:", err);
     res.redirect("/admin?error=bot_save_failed");
   }
+});
+
+// ── POST /admin/bot/test ──────────────────────────────────
+// Sends a test message to the administrator's own linked chat.
+router.post("/bot/test", async (req, res) => {
+  if (!req.user.telegramChatId) return res.redirect("/admin?error=bot_not_linked");
+  if (!(await getSetting("BOT_TOKEN"))) return res.redirect("/admin?error=bot_not_configured");
+
+  try {
+    await sendTelegramMessage(req.user.telegramChatId, res.locals.t("admin.bot.testMessage"));
+    await logAudit(req.user.id, "settings", 0, "BOT_TEST_MESSAGE", { chatId: req.user.telegramChatId });
+    res.redirect("/admin?success=bot_test_sent");
+  } catch (err) {
+    console.error("[admin] test message failed:", err);
+    res.redirect("/admin?error=bot_test_failed");
+  }
+});
+
+// ── POST /admin/bot/restart ───────────────────────────────
+router.post("/bot/restart", async (req, res) => {
+  if ((await getSetting("BOT_ACTIVE")) !== "true") return res.redirect("/admin?error=bot_disabled");
+
+  try {
+    stopTelegramBotPolling();
+    await startTelegramBotPolling();
+    await logAudit(req.user.id, "settings", 0, "BOT_RESTART", null);
+    res.redirect("/admin?success=bot_restarted");
+  } catch (err) {
+    console.error("[admin] bot restart failed:", err);
+    res.redirect("/admin?error=bot_save_failed");
+  }
+});
+
+// ── POST /admin/users/:id/telegram-unlink ─────────────────
+router.post("/users/:id/telegram-unlink", async (req, res) => {
+  const id = parseInt(req.params.id);
+  const target = await prisma.user.findUnique({
+    where: { id },
+    select: { username: true, telegramChatId: true },
+  });
+  if (!target) return res.redirect("/admin");
+
+  await prisma.user.update({
+    where: { id },
+    data: { telegramChatId: null, telegramLinkCode: null, telegramLinkCodeExpiresAt: null },
+  });
+  await logAudit(req.user.id, "user", id, "TELEGRAM_UNLINK", { byAdmin: true, username: target.username });
+
+  res.redirect("/admin?success=telegram_unlinked");
 });
 
 // ── POST /admin/check-updates ────────────────────────────

@@ -6,6 +6,18 @@ const prisma = require("../utils/prisma");
 const router = createRouter();
 const SALT_ROUNDS = process.env.NODE_ENV === "production" ? 12 : 10;
 
+// One-time Telegram linking codes: 8 characters, no ambiguous I/O/0/1
+const LINK_CODE_TTL_MS = 15 * 60 * 1000;
+const LINK_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+function generateLinkCode() {
+  let code = "";
+  for (let i = 0; i < 8; i += 1) {
+    code += LINK_CODE_ALPHABET[crypto.randomInt(LINK_CODE_ALPHABET.length)];
+  }
+  return code;
+}
+
 // ── GET /login ────────────────────────────────────────────
 router.get("/login", async (req, res) => {
   if (req.session?.userId) return res.redirect("/");
@@ -130,21 +142,93 @@ router.post("/profile/api-key", async (req, res) => {
   });
 });
 
+// ── POST /profile/telegram-code ───────────────────────────
+// Generates a one-time code for linking the Telegram bot.
+// The code is shown once in the profile and expires in 15 minutes.
+router.post("/profile/telegram-code", async (req, res) => {
+  if (!req.user) return res.redirect("/login");
+
+  const code = generateLinkCode();
+  const expiresAt = new Date(Date.now() + LINK_CODE_TTL_MS);
+
+  await prisma.user.update({
+    where: { id: req.user.id },
+    data: { telegramLinkCode: code, telegramLinkCodeExpiresAt: expiresAt },
+  });
+
+  res.render("auth/profile", {
+    success: null,
+    error: null,
+    newApiKey: null,
+    newLinkCode: code,
+    linkCodeExpiresAt: expiresAt,
+  });
+});
+
+// ── POST /profile/telegram-unlink ─────────────────────────
+router.post("/profile/telegram-unlink", async (req, res) => {
+  if (!req.user) return res.redirect("/login");
+
+  await prisma.user.update({
+    where: { id: req.user.id },
+    data: { telegramChatId: null, telegramLinkCode: null, telegramLinkCodeExpiresAt: null },
+  });
+
+  res.render("auth/profile", {
+    success: res.locals.t("auth.profile.telegramUnlinked"),
+    error: null,
+    newApiKey: null,
+    newLinkCode: null,
+    linkCodeExpiresAt: null,
+  });
+});
+
+// ── POST /profile/telegram-notify ─────────────────────────
+// Per-user notification preferences and quiet hours (0–23, empty = off).
+router.post("/profile/telegram-notify", async (req, res) => {
+  if (!req.user) return res.redirect("/login");
+
+  const parseHour = (value) => {
+    if (value === undefined || value === null || value === "") return null;
+    const n = parseInt(value, 10);
+    return Number.isInteger(n) && n >= 0 && n <= 23 ? n : null;
+  };
+
+  const data = {
+    notifyLowStock: req.body.notifyLowStock === "1" || req.body.notifyLowStock === "on",
+    notifyExpiring: req.body.notifyExpiring === "1" || req.body.notifyExpiring === "on",
+    notifyOrders:   req.body.notifyOrders   === "1" || req.body.notifyOrders   === "on",
+    notifyQuietFrom: parseHour(req.body.notifyQuietFrom),
+    notifyQuietTo:   parseHour(req.body.notifyQuietTo),
+  };
+
+  await prisma.user.update({ where: { id: req.user.id }, data });
+  Object.assign(req.user, data);
+
+  res.render("auth/profile", {
+    success: res.locals.t("auth.profile.telegramNotifySaved"),
+    error: null,
+    newApiKey: null,
+    newLinkCode: null,
+    linkCodeExpiresAt: null,
+  });
+});
+
 // ── POST /profile ─────────────────────────────────────────
 router.post("/profile", async (req, res) => {
   if (!req.user) return res.redirect("/login");
 
-  const { displayName, telegramChatId, language, currentPassword, newPassword } = req.body || {};
+  const { displayName, language, currentPassword, newPassword } = req.body || {};
 
   const renderError = (msg) =>
     res.render("auth/profile", { success: null, error: msg, newApiKey: null });
   const renderSuccess = (msg) =>
     res.render("auth/profile", { success: msg, error: null, newApiKey: null });
 
-  // Build update data
+  // Build update data. Telegram chat is managed only through the linking code
+  // (POST /profile/telegram-code) so an account cannot be hijacked by id guess.
   const data = {};
   if (displayName) data.displayName = displayName;
-  if (telegramChatId !== undefined) data.telegramChatId = telegramChatId || null;
   if (language && ["ru", "en"].includes(language)) data.language = language;
 
   // Password change

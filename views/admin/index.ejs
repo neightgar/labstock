@@ -18,6 +18,9 @@
     ws_deleted:     'admin.success.wsDeleted',
     update_checked: 'admin.success.updateChecked',
     update_available: 'admin.success.updateAvailable',
+    bot_test_sent: 'admin.success.botTestSent',
+    bot_restarted: 'admin.success.botRestarted',
+    telegram_unlinked: 'admin.success.telegramUnlinked',
   }[success]; %>
   <div class="status-banner" style="margin-bottom:20px"><%= t(msgKey || 'feedback.saved') %></div>
 <% } %>
@@ -30,6 +33,11 @@
     ws_not_empty:      'admin.error.wsNotEmpty',
     user_in_use:       'admin.error.userInUse',
     update_check_failed: 'admin.error.updateCheckFailed',
+    bot_not_linked:    'admin.error.botNotLinked',
+    bot_not_configured: 'admin.error.botNotConfigured',
+    bot_test_failed:   'admin.error.botTestFailed',
+    bot_disabled:      'admin.error.botDisabled',
+    invalid_cron:      'admin.error.invalidCron',
   }[error]; %>
   <div class="status-banner is-error" style="margin-bottom:20px"><%= t(errKey || 'feedback.error') %></div>
 <% } %>
@@ -229,6 +237,15 @@ document.getElementById('wsEditModal').addEventListener('click', function(e) {
                style="width:16px;height:16px;accent-color:var(--accent)">
         <span class="field-label" style="margin:0"><%= t('admin.bot.active') %></span>
       </label>
+
+      <label class="field">
+        <span class="field-label"><%= t('admin.bot.notifyCron') %></span>
+        <input type="text" name="notifyCron" value="<%= notifyCron %>"
+               placeholder="0 9 * * *"
+               style="font-family:var(--font-mono);font-size:0.82rem">
+        <span class="field-hint"><%= t('admin.bot.notifyCronHint') %></span>
+      </label>
+
       <div style="display:flex;align-items:center;gap:12px;margin-top:4px">
         <button type="submit" class="btn btn-primary btn-sm"><%= t('btn.save') %></button>
         <span class="field-hint">
@@ -240,6 +257,59 @@ document.getElementById('wsEditModal').addEventListener('click', function(e) {
         </span>
       </div>
     </form>
+
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px">
+      <form method="POST" action="/admin/bot/test" style="margin:0">
+        <button type="submit" class="btn btn-ghost btn-sm"><%= t('admin.bot.testSend') %></button>
+      </form>
+      <form method="POST" action="/admin/bot/restart" style="margin:0">
+        <button type="submit" class="btn btn-ghost btn-sm"><%= t('admin.bot.restart') %></button>
+      </form>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ Telegram links ══════════════════════════════════ -->
+<div style="margin-bottom:32px">
+  <div class="settings-card" style="max-width:640px">
+    <div class="settings-card-icon">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+    </div>
+    <h2 class="settings-card-title"><%= t('admin.telegramLinks.title') %></h2>
+
+    <% if (linkedUsers.length === 0) { %>
+      <p class="field-hint" style="margin:0"><%= t('admin.telegramLinks.empty') %></p>
+    <% } else { %>
+      <div class="data-table-wrap" style="margin-top:12px">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th><%= t('field.username') %></th>
+              <th><%= t('field.displayName') %></th>
+              <th><%= t('admin.telegramLinks.chatId') %></th>
+              <th><%= t('field.language') %></th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            <% linkedUsers.forEach(function(u) { %>
+            <tr>
+              <td class="cell-mono"><%= u.username %></td>
+              <td><%= u.displayName %></td>
+              <td class="cell-mono"><%= u.telegramChatId %></td>
+              <td><%= u.language.toUpperCase() %></td>
+              <td class="td-actions">
+                <form method="POST" action="/admin/users/<%= u.id %>/telegram-unlink" style="display:inline"
+                      onsubmit="return confirm('<%= t('admin.telegramLinks.confirmUnlink') %>')">
+                  <button type="submit" class="btn btn-ghost btn-sm"><%= t('admin.telegramLinks.unlink') %></button>
+                </form>
+              </td>
+            </tr>
+            <% }); %>
+          </tbody>
+        </table>
+      </div>
+    <% } %>
   </div>
 </div>
 

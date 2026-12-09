@@ -120,6 +120,16 @@ Before writing a file from scratch, check if an analog exists in `~/Projects/hom
 * The app never updates the container itself — it has no Docker socket; updates are `docker compose pull && docker compose up -d`, Container Manager or Watchtower
 * Bump `version` in `package.json` when tagging a release (`vX.Y.Z`), otherwise the version check cannot compare correctly
 
+## Telegram Bot Notes
+
+* Account linking uses a one-time 8-character code from the web profile (`telegramLinkCode` + 15 min TTL). `/link CODE` consumes it; `/unlink` or the admin panel clears `telegramChatId`. Never link by username alone — that allowed account takeover.
+* `BOT_TOKEN`, `BOT_ACTIVE`, `BOT_NOTIFY_CRON` and `BOT_LAST_UPDATE_ID` live in the `settings` table; the polling offset is persisted so a restart does not replay old messages.
+* The daily digest cron is configurable in `/admin` (default `0 9 * * *`); the job also sends overdue-delivery reminders and respects per-user `notifyLowStock` / `notifyExpiring` / `notifyOrders` plus quiet hours (`notifyQuietFrom`/`notifyQuietTo`, window may cross midnight).
+* `sendTelegramMessage` splits messages longer than 4000 characters (Telegram rejects >4096) and is the only place that talks to `sendMessage`.
+* Deep links in messages require `APP_URL` and are built in `src/utils/appUrl.js`.
+* Audit actions: `TELEGRAM_LINK`, `TELEGRAM_UNLINK`, `BOT_TEST_MESSAGE`, `BOT_RESTART`; `/edit` writes `UPDATE` for `reagent` or `consumable`.
+* `/edit` handles both reagents (float quantity) and consumables (integer quantity, rounded).
+
 ## Error Handling
 
 * Centralized middleware for Express errors — honours `err.status`, renders 403/404/500 pages and returns JSON for `/api/*`

@@ -1,4 +1,5 @@
 const prisma = require("../utils/prisma");
+const bcrypt = require("bcrypt");
 const { sendTelegramMessage } = require("./telegram");
 const { getSetting, setSetting } = require("./settings");
 const { bt } = require("./botI18n");
@@ -7,6 +8,7 @@ const { parseChange, applyChange } = require("../utils/unitConverter");
 const { logAudit } = require("../middleware/audit");
 const { itemLink, pageLink } = require("../utils/appUrl");
 const registration = require("./registration");
+const { syncChatCommands, syncAllCommands } = require("./botCommands");
 
 const POLLING_INTERVAL_MS = 5000;
 const EXPIRY_WINDOW_DAYS  = 30; // /expiring command window
@@ -516,6 +518,737 @@ async function handleEditStep(chatId, text, user, lang) {
   return false;
 }
 
+// ── Menu (reply keyboard) ─────────────────────────────────
+//
+// The bot is operated with buttons instead of commands. Button labels are
+// localized; `menuAction()` maps a tapped label back to an internal action.
+// Unlinked chats only see the “/join” button.
+
+const SALT_ROUNDS      = process.env.NODE_ENV === "production" ? 12 : 10;
+const MENU_TIMEOUT_MS  = 10 * 60 * 1000;
+
+const MENU_LABELS = [
+  "join", "search", "add", "addReagent", "addConsumable", "edit",
+  "orders", "ordersActive", "ordersNew", "stats", "users",
+  "usersList", "usersAdd", "usersDelete", "usersRoleUser", "usersRoleAdmin",
+  "help", "back",
+];
+
+const menuStates = new Map(); // chatId -> { step, lang, data, timer }
+
+/** Localized button label → internal action name (or null for free text). */
+function menuAction(text) {
+  const value = String(text || "").trim();
+  if (!value) return null;
+
+  for (const key of MENU_LABELS) {
+    for (const lang of ["ru", "en"]) {
+      if (bt(lang, `bot.menu.${key}`) === value) return key;
+    }
+  }
+  return null;
+}
+
+function replyKeyboard(rows) {
+  return {
+    keyboard: rows.map((row) => row.map((label) => ({ text: label }))),
+    resize_keyboard: true,
+    is_persistent: true,
+  };
+}
+
+function joinKeyboard() {
+  return replyKeyboard([["/join"]]);
+}
+
+function mainKeyboard(lang, isAdmin) {
+  const rows = [
+    [bt(lang, "bot.menu.search"), bt(lang, "bot.menu.add")],
+    [bt(lang, "bot.menu.edit"),   bt(lang, "bot.menu.orders")],
+    [bt(lang, "bot.menu.stats"),  bt(lang, "bot.menu.help")],
+  ];
+  if (isAdmin) rows.push([bt(lang, "bot.menu.users")]);
+  return replyKeyboard(rows);
+}
+
+function addKeyboard(lang) {
+  return replyKeyboard([
+    [bt(lang, "bot.menu.addReagent"), bt(lang, "bot.menu.addConsumable")],
+    [bt(lang, "bot.menu.back")],
+  ]);
+}
+
+function ordersKeyboard(lang) {
+  return replyKeyboard([
+    [bt(lang, "bot.menu.ordersActive"), bt(lang, "bot.menu.ordersNew")],
+    [bt(lang, "bot.menu.back")],
+  ]);
+}
+
+function usersKeyboard(lang) {
+  return replyKeyboard([
+    [bt(lang, "bot.menu.usersList"), bt(lang, "bot.menu.usersAdd")],
+    [bt(lang, "bot.menu.usersDelete"), bt(lang, "bot.menu.back")],
+  ]);
+}
+
+function clearMenuState(chatId) {
+  const state = menuStates.get(String(chatId));
+  if (state?.timer) clearTimeout(state.timer);
+  menuStates.delete(String(chatId));
+}
+
+function setMenuState(chatId, lang, step, data = {}) {
+  clearMenuState(chatId);
+  menuStates.set(String(chatId), { step, lang, data, timer: null });
+  resetMenuTimer(chatId, lang);
+}
+
+function resetMenuTimer(chatId, lang) {
+  const state = menuStates.get(String(chatId));
+  if (!state) return;
+
+  if (state.timer) clearTimeout(state.timer);
+  state.timer = setTimeout(async () => {
+    menuStates.delete(String(chatId));
+    await sendTelegramMessage(chatId, bt(lang, "bot.menu.timeout"));
+  }, MENU_TIMEOUT_MS);
+}
+
+/** Commands published in the “/” menu for a linked account. */
+async function syncTelegramCommands() {
+  return syncAllCommands();
+}
+
+// ── Menu screens and wizards ──────────────────────────────
+
+async function handleMenu(chatId, user, lang) {
+  if (!user) {
+    await sendTelegramMessage(chatId, bt(lang, "bot.menu.needJoin"), { reply_markup: joinKeyboard() });
+    return;
+  }
+
+  await sendTelegramMessage(chatId, bt(lang, "bot.menu.title", { name: user.displayName }), {
+    reply_markup: mainKeyboard(lang, user.role === "admin"),
+  });
+}
+
+function parseNumber(raw) {
+  const value = Number(String(raw || "").replace(",", ".").trim());
+  return Number.isFinite(value) ? value : NaN;
+}
+
+function workspacesLine(workspaces, lang) {
+  const lines = [bt(lang, "bot.menu.askWs")];
+  workspaces.forEach((ws, i) => lines.push(`${i + 1}. ${wsName(ws, lang)}`));
+  return lines.join("\n");
+}
+
+// ── /add wizard (reagent / consumable) ────────────────────
+
+async function startAdd(chatId, lang, entityType) {
+  setMenuState(chatId, lang, "add_name", { entityType });
+  await sendTelegramMessage(chatId, bt(lang, "bot.menu.addAskName", {
+    type: typeLabel(entityType, lang),
+  }), { reply_markup: addKeyboard(lang) });
+}
+
+async function finishAdd(chatId, user, lang, state) {
+  const { entityType, name, quantity, unit, workspaceId } = state.data;
+  const workspaces = await getWorkspaces(user);
+  const ws = workspaces.find((w) => w.id === workspaceId);
+
+  const finalQty = entityType === "consumable" ? Math.max(1, Math.round(quantity)) : quantity;
+  const model = entityType === "consumable" ? prisma.consumable : prisma.reagent;
+
+  const record = await model.create({
+    data: {
+      nameRu: name,
+      nameEn: name,
+      quantity: finalQty,
+      unit,
+      createdBy: user.id,
+      workspaceId,
+    },
+  });
+
+  await logAudit(user.id, entityType, record.id, "CREATE", {
+    nameRu: name,
+    quantity: finalQty,
+    unit,
+    workspaceId,
+    source: "telegram_bot",
+  });
+
+  clearMenuState(chatId);
+  await sendTelegramMessage(chatId, withLink(bt(lang, "bot.menu.addDone", {
+    name,
+    qty: finalQty,
+    unit,
+    ws: ws ? wsName(ws, lang) : `#${workspaceId}`,
+  }), entityType, record.id), { reply_markup: mainKeyboard(lang, user.role === "admin") });
+}
+
+// ── /orders → new order wizard ────────────────────────────
+
+async function startNewOrder(chatId, lang) {
+  setMenuState(chatId, lang, "order_name", {});
+  await sendTelegramMessage(chatId, bt(lang, "bot.menu.orderAskName"), {
+    reply_markup: ordersKeyboard(lang),
+  });
+}
+
+async function finishOrder(chatId, user, lang, state) {
+  const { name, quantity, unit, supplier, workspaceId } = state.data;
+  const workspaces = await getWorkspaces(user);
+  const ws = workspaces.find((w) => w.id === workspaceId);
+
+  const record = await prisma.orderItem.create({
+    data: {
+      nameRu: name,
+      nameEn: name,
+      entityType: "consumable",
+      quantity,
+      unit,
+      supplier: supplier || null,
+      status: "ACTIVE",
+      createdBy: user.id,
+      workspaceId,
+    },
+  });
+
+  await logAudit(user.id, "order_item", record.id, "CREATE", {
+    nameRu: name,
+    quantity,
+    unit,
+    workspaceId,
+    source: "telegram_bot",
+  });
+
+  clearMenuState(chatId);
+  await sendTelegramMessage(chatId, bt(lang, "bot.menu.orderDone", {
+    name,
+    qty: quantity,
+    unit,
+    ws: ws ? wsName(ws, lang) : `#${workspaceId}`,
+  }), { reply_markup: mainKeyboard(lang, user.role === "admin") });
+}
+
+// ── /users (administrators only) ──────────────────────────
+
+function roleKeyboard(lang) {
+  return replyKeyboard([
+    [bt(lang, "bot.menu.usersRoleUser"), bt(lang, "bot.menu.usersRoleAdmin")],
+    [bt(lang, "bot.menu.back")],
+  ]);
+}
+
+function userLine(user, lang) {
+  const workspaces = user.role === "admin"
+    ? bt(lang, "bot.menu.usersAllWs")
+    : (user.workspaceMembers.map((m) => wsName(m.workspace, lang)).join(", ") || "\u2014");
+  return `${user.displayName} (@${user.username}, ${user.role}) \u00B7 ${workspaces}`;
+}
+
+async function listUsers(chatId, lang) {
+  const users = await prisma.user.findMany({
+    orderBy: { id: "asc" },
+    take: MAX_LIST_ITEMS,
+    select: {
+      id: true, username: true, displayName: true, role: true,
+      workspaceMembers: { select: { workspace: { select: { nameRu: true, nameEn: true } } } },
+    },
+  });
+
+  if (users.length === 0) {
+    await sendTelegramMessage(chatId, bt(lang, "bot.menu.usersListEmpty"), { reply_markup: usersKeyboard(lang) });
+    return;
+  }
+
+  const lines = [bt(lang, "bot.menu.usersListTitle")];
+  users.forEach((user, i) => lines.push(`${i + 1}. ${userLine(user, lang)}`));
+  await sendTelegramMessage(chatId, lines.join("\n"), { reply_markup: usersKeyboard(lang) });
+}
+
+async function startUsersDelete(chatId, adminUser, lang) {
+  const users = await prisma.user.findMany({
+    where: { id: { not: adminUser.id } },
+    orderBy: { id: "asc" },
+    take: MAX_LIST_ITEMS,
+    select: {
+      id: true, username: true, displayName: true, role: true,
+      workspaceMembers: { select: { workspace: { select: { nameRu: true, nameEn: true } } } },
+    },
+  });
+
+  if (users.length === 0) {
+    await sendTelegramMessage(chatId, bt(lang, "bot.menu.usersListEmpty"), { reply_markup: usersKeyboard(lang) });
+    return;
+  }
+
+  setMenuState(chatId, lang, "users_delete_pick", {
+    users: users.map((user) => ({ id: user.id, username: user.username })),
+  });
+
+  const lines = [bt(lang, "bot.menu.usersDeletePick")];
+  users.forEach((user, i) => lines.push(`${i + 1}. ${userLine(user, lang)}`));
+  await sendTelegramMessage(chatId, lines.join("\n"), { reply_markup: usersKeyboard(lang) });
+}
+
+async function createBotUser(chatId, adminUser, lang, state) {
+  const { username, displayName, role, workspaceIds = [] } = state.data;
+  const password = registration.generatePassword();
+  const passwordHash = await bcrypt.hash(password, SALT_ROUNDS);
+
+  const created = await prisma.user.create({
+    data: {
+      username,
+      displayName,
+      passwordHash,
+      role,
+      language: lang,
+    },
+  });
+
+  if (role !== "admin" && workspaceIds.length > 0) {
+    await prisma.workspaceMember.createMany({
+      data: workspaceIds.map((workspaceId) => ({ userId: created.id, workspaceId })),
+    });
+  }
+
+  await logAudit(adminUser.id, "user", created.id, "CREATE", {
+    username,
+    role,
+    workspaceIds,
+    source: "telegram_bot",
+  });
+
+  clearMenuState(chatId);
+  await sendTelegramMessage(chatId, bt(lang, "bot.menu.usersCreated", {
+    username,
+    password,
+    role: bt(lang, role === "admin" ? "bot.menu.roleAdmin" : "bot.menu.roleUser"),
+  }), { reply_markup: mainKeyboard(lang, true) });
+}
+
+async function deleteBotUser(chatId, adminUser, lang, target) {
+  try {
+    // Workspace memberships block the FK; drop them before the account itself
+    await prisma.workspaceMember.deleteMany({ where: { userId: target.id } });
+    await prisma.user.delete({ where: { id: target.id } });
+  } catch (err) {
+    console.error("[Telegram] user delete failed:", err.message);
+    clearMenuState(chatId);
+    await sendTelegramMessage(chatId, bt(lang, "bot.menu.usersDeleteFailed"), {
+      reply_markup: mainKeyboard(lang, true),
+    });
+    return;
+  }
+
+  await logAudit(adminUser.id, "user", target.id, "DELETE", {
+    username: target.username,
+    source: "telegram_bot",
+  });
+
+  clearMenuState(chatId);
+  await sendTelegramMessage(chatId, bt(lang, "bot.menu.usersDeleted", { username: target.username }), {
+    reply_markup: mainKeyboard(lang, true),
+  });
+}
+
+
+// ── Menu routing ──────────────────────────────────────────
+
+const ADMIN_ACTIONS = ["users", "usersList", "usersAdd", "usersDelete", "usersRoleUser", "usersRoleAdmin"];
+
+/** Execute a tapped menu button. Returns true when the action was handled. */
+async function handleMenuAction(action, chatId, user, lang) {
+  if (!user) {
+    if (action === "join") {
+      await handleJoinStart(chatId, null, lang);
+      return true;
+    }
+    await sendTelegramMessage(chatId, bt(lang, "bot.menu.needJoin"), { reply_markup: joinKeyboard() });
+    return true;
+  }
+
+  const isAdmin = user.role === "admin";
+
+  // A menu button always starts a new context
+  clearEditSession(chatId);
+
+  if (ADMIN_ACTIONS.includes(action) && !isAdmin) {
+    await sendTelegramMessage(chatId, bt(lang, "bot.menu.usersForbidden"), {
+      reply_markup: mainKeyboard(lang, false),
+    });
+    return true;
+  }
+
+  switch (action) {
+    case "back":
+      clearMenuState(chatId);
+      await handleMenu(chatId, user, lang);
+      return true;
+
+    case "search":
+      setMenuState(chatId, lang, "search_query");
+      await sendTelegramMessage(chatId, bt(lang, "bot.menu.searchPrompt"), {
+        reply_markup: mainKeyboard(lang, isAdmin),
+      });
+      return true;
+
+    case "add":
+      clearMenuState(chatId);
+      await sendTelegramMessage(chatId, bt(lang, "bot.menu.addPrompt"), { reply_markup: addKeyboard(lang) });
+      return true;
+
+    case "addReagent":
+      await startAdd(chatId, lang, "reagent");
+      return true;
+
+    case "addConsumable":
+      await startAdd(chatId, lang, "consumable");
+      return true;
+
+    case "edit":
+      clearMenuState(chatId);
+      await handleEditStart(chatId, lang);
+      return true;
+
+    case "orders":
+      clearMenuState(chatId);
+      await sendTelegramMessage(chatId, bt(lang, "bot.menu.ordersPrompt"), {
+        reply_markup: ordersKeyboard(lang),
+      });
+      return true;
+
+    case "ordersActive":
+      clearMenuState(chatId);
+      await handleOrders(chatId, user, lang);
+      return true;
+
+    case "ordersNew":
+      await startNewOrder(chatId, lang);
+      return true;
+
+    case "stats":
+      clearMenuState(chatId);
+      await handleStats(chatId, user, lang);
+      return true;
+
+    case "help":
+      clearMenuState(chatId);
+      await handleHelp(chatId, lang);
+      return true;
+
+    case "users":
+      clearMenuState(chatId);
+      await sendTelegramMessage(chatId, bt(lang, "bot.menu.usersPrompt"), {
+        reply_markup: usersKeyboard(lang),
+      });
+      return true;
+
+    case "usersList":
+      await listUsers(chatId, lang);
+      return true;
+
+    case "usersAdd":
+      setMenuState(chatId, lang, "user_username", {});
+      await sendTelegramMessage(chatId, bt(lang, "bot.menu.usersAskUsername"), {
+        reply_markup: usersKeyboard(lang),
+      });
+      return true;
+
+    case "usersDelete":
+      await startUsersDelete(chatId, user, lang);
+      return true;
+
+    case "usersRoleUser":
+    case "usersRoleAdmin": {
+      const state = menuStates.get(String(chatId));
+      if (!state || state.step !== "user_role") {
+        await sendTelegramMessage(chatId, bt(lang, "bot.menu.usersPrompt"), {
+          reply_markup: usersKeyboard(lang),
+        });
+        return true;
+      }
+
+      const role = action === "usersRoleAdmin" ? "admin" : "user";
+      state.data.role = role;
+
+      if (role === "admin") {
+        await createBotUser(chatId, user, lang, state);
+        return true;
+      }
+
+      const workspaces = await getWorkspaces(user);
+      if (workspaces.length === 0) {
+        clearMenuState(chatId);
+        await sendTelegramMessage(chatId, bt(lang, "bot.menu.noWorkspace"), {
+          reply_markup: mainKeyboard(lang, true),
+        });
+        return true;
+      }
+
+      state.workspaces = workspaces;
+      state.step = "user_ws";
+      resetMenuTimer(chatId, lang);
+      await sendTelegramMessage(chatId, workspacesLine(workspaces, lang), {
+        reply_markup: usersKeyboard(lang),
+      });
+      return true;
+    }
+
+    default:
+      return false;
+  }
+}
+
+// ── Menu wizard steps (free text after a menu action) ─────
+
+async function handleMenuStep(chatId, text, user, lang) {
+  const state = menuStates.get(String(chatId));
+  if (!state) return false;
+
+  const value = String(text || "").trim();
+  if (value.startsWith("/")) return false; // commands keep working
+
+  resetMenuTimer(chatId, lang);
+  const isAdmin = user.role === "admin";
+
+  // ── search ────────────────────────────────────────────
+  if (state.step === "search_query") {
+    clearMenuState(chatId);
+    await handleSearch(chatId, value, user, lang);
+    return true;
+  }
+
+  // ── add: reagent / consumable ─────────────────────────
+  if (state.step === "add_name") {
+    if (value.length < 2 || value.length > 200) {
+      await sendTelegramMessage(chatId, bt(lang, "bot.menu.badName"));
+      return true;
+    }
+    state.data.name = value;
+    state.step = "add_qty";
+    await sendTelegramMessage(chatId, bt(lang, "bot.menu.addAskQty"));
+    return true;
+  }
+
+  if (state.step === "add_qty") {
+    const quantity = parseNumber(value);
+    const isIntegerType = state.data.entityType === "consumable";
+    if (!(quantity > 0) || (isIntegerType && quantity % 1 !== 0)) {
+      await sendTelegramMessage(chatId, bt(lang, "bot.menu.addBadQty"));
+      return true;
+    }
+    state.data.quantity = quantity;
+    state.step = "add_unit";
+    await sendTelegramMessage(chatId, bt(lang, "bot.menu.addAskUnit"));
+    return true;
+  }
+
+  if (state.step === "add_unit") {
+    if (!value || value.length > 16) {
+      await sendTelegramMessage(chatId, bt(lang, "bot.menu.addAskUnit"));
+      return true;
+    }
+    state.data.unit = value;
+
+    const workspaces = await getWorkspaces(user);
+    if (workspaces.length === 0) {
+      clearMenuState(chatId);
+      await sendTelegramMessage(chatId, bt(lang, "bot.menu.noWorkspace"), {
+        reply_markup: mainKeyboard(lang, isAdmin),
+      });
+      return true;
+    }
+    if (workspaces.length === 1) {
+      state.data.workspaceId = workspaces[0].id;
+      await finishAdd(chatId, user, lang, state);
+      return true;
+    }
+
+    state.workspaces = workspaces;
+    state.step = "add_ws";
+    await sendTelegramMessage(chatId, workspacesLine(workspaces, lang));
+    return true;
+  }
+
+  if (state.step === "add_ws") {
+    const index = parseInt(value, 10);
+    const workspaces = state.workspaces || [];
+    if (isNaN(index) || index < 1 || index > workspaces.length) {
+      await sendTelegramMessage(chatId, bt(lang, "bot.menu.badWs"));
+      return true;
+    }
+    state.data.workspaceId = workspaces[index - 1].id;
+    await finishAdd(chatId, user, lang, state);
+    return true;
+  }
+
+  // ── orders: create a new one ──────────────────────────
+  if (state.step === "order_name") {
+    if (value.length < 2 || value.length > 200) {
+      await sendTelegramMessage(chatId, bt(lang, "bot.menu.badName"));
+      return true;
+    }
+    state.data.name = value;
+    state.step = "order_qty";
+    await sendTelegramMessage(chatId, bt(lang, "bot.menu.orderAskQty"));
+    return true;
+  }
+
+  if (state.step === "order_qty") {
+    const quantity = parseNumber(value);
+    if (!(quantity > 0)) {
+      await sendTelegramMessage(chatId, bt(lang, "bot.menu.addBadQty"));
+      return true;
+    }
+    state.data.quantity = quantity;
+    state.step = "order_unit";
+    await sendTelegramMessage(chatId, bt(lang, "bot.menu.orderAskUnit"));
+    return true;
+  }
+
+  if (state.step === "order_unit") {
+    if (!value || value.length > 16) {
+      await sendTelegramMessage(chatId, bt(lang, "bot.menu.orderAskUnit"));
+      return true;
+    }
+    state.data.unit = value;
+    state.step = "order_supplier";
+    await sendTelegramMessage(chatId, bt(lang, "bot.menu.orderAskSupplier"));
+    return true;
+  }
+
+  if (state.step === "order_supplier") {
+    state.data.supplier = value === "-" ? "" : value.slice(0, 128);
+
+    const workspaces = await getWorkspaces(user);
+    if (workspaces.length === 0) {
+      clearMenuState(chatId);
+      await sendTelegramMessage(chatId, bt(lang, "bot.menu.noWorkspace"), {
+        reply_markup: mainKeyboard(lang, isAdmin),
+      });
+      return true;
+    }
+    if (workspaces.length === 1) {
+      state.data.workspaceId = workspaces[0].id;
+      await finishOrder(chatId, user, lang, state);
+      return true;
+    }
+
+    state.workspaces = workspaces;
+    state.step = "order_ws";
+    await sendTelegramMessage(chatId, workspacesLine(workspaces, lang));
+    return true;
+  }
+
+  if (state.step === "order_ws") {
+    const index = parseInt(value, 10);
+    const workspaces = state.workspaces || [];
+    if (isNaN(index) || index < 1 || index > workspaces.length) {
+      await sendTelegramMessage(chatId, bt(lang, "bot.menu.badWs"));
+      return true;
+    }
+    state.data.workspaceId = workspaces[index - 1].id;
+    await finishOrder(chatId, user, lang, state);
+    return true;
+  }
+
+  // ── users: create ─────────────────────────────────────
+  if (state.step === "user_username") {
+    if (!/^[A-Za-z0-9_.-]{3,32}$/.test(value)) {
+      await sendTelegramMessage(chatId, bt(lang, "bot.menu.badUsername"));
+      return true;
+    }
+    const existing = await prisma.user.findUnique({ where: { username: value }, select: { id: true } });
+    if (existing) {
+      await sendTelegramMessage(chatId, bt(lang, "bot.menu.usernameTaken"));
+      return true;
+    }
+    state.data.username = value;
+    state.step = "user_name";
+    await sendTelegramMessage(chatId, bt(lang, "bot.menu.usersAskName"));
+    return true;
+  }
+
+  if (state.step === "user_name") {
+    if (value.length < 2 || value.length > 64) {
+      await sendTelegramMessage(chatId, bt(lang, "bot.menu.badName"));
+      return true;
+    }
+    state.data.displayName = value;
+    state.step = "user_role";
+    await sendTelegramMessage(chatId, bt(lang, "bot.menu.usersAskRole"), {
+      reply_markup: roleKeyboard(lang),
+    });
+    return true;
+  }
+
+  if (state.step === "user_ws") {
+    const workspaces = state.workspaces || [];
+    const picked = value
+      .split(/[\s,;]+/)
+      .map((part) => parseInt(part, 10))
+      .filter((n) => Number.isInteger(n) && n >= 1 && n <= workspaces.length);
+
+    const unique = [...new Set(picked)];
+    if (unique.length === 0) {
+      await sendTelegramMessage(chatId, bt(lang, "bot.menu.badWs"));
+      return true;
+    }
+
+    state.data.workspaceIds = unique.map((n) => workspaces[n - 1].id);
+    await createBotUser(chatId, user, lang, state);
+    return true;
+  }
+
+  // ── users: delete ─────────────────────────────────────
+  if (state.step === "users_delete_pick") {
+    const index = parseInt(value, 10);
+    const users = state.data.users || [];
+    if (isNaN(index) || index < 1 || index > users.length) {
+      await sendTelegramMessage(chatId, bt(lang, "bot.menu.usersBadNumber"));
+      return true;
+    }
+
+    const target = users[index - 1];
+    state.data.target = target;
+    state.step = "users_delete_confirm";
+    await sendTelegramMessage(chatId, bt(lang, "bot.menu.usersDeleteConfirm", {
+      username: target.username,
+    }));
+    return true;
+  }
+
+  if (state.step === "users_delete_confirm") {
+    const answer = value.toLowerCase();
+    const isYes = ["\u0434\u0430", "yes"].includes(answer);
+    const isNo  = ["\u043d\u0435\u0442", "no"].includes(answer);
+
+    if (!isYes && !isNo) {
+      await sendTelegramMessage(chatId, bt(lang, "bot.edit.confirmHint"));
+      return true;
+    }
+
+    if (isNo) {
+      clearMenuState(chatId);
+      await sendTelegramMessage(chatId, bt(lang, "bot.menu.cancelled"), {
+        reply_markup: mainKeyboard(lang, true),
+      });
+      return true;
+    }
+
+    await deleteBotUser(chatId, user, lang, state.data.target);
+    return true;
+  }
+
+
+  return false;
+}
+
 // ── Command handlers ──────────────────────────────────────
 
 async function handleStart(chatId, message) {
@@ -524,12 +1257,15 @@ async function handleStart(chatId, message) {
 
   if (user) {
     userStates.delete(String(chatId));
-    await sendTelegramMessage(chatId, bt(lang, "bot.start.welcome", { name: user.displayName }));
+    await sendTelegramMessage(chatId, bt(lang, "bot.start.welcome", { name: user.displayName }), {
+      reply_markup: mainKeyboard(lang, user.role === "admin"),
+    });
+    await syncChatCommands(chatId, user);
     return;
   }
 
   userStates.set(String(chatId), { step: "awaiting_link_code", lang, attempts: 0 });
-  await sendTelegramMessage(chatId, bt(lang, "bot.start.askCode"));
+  await sendTelegramMessage(chatId, bt(lang, "bot.start.askCode"), { reply_markup: joinKeyboard() });
 }
 
 async function handleLow(chatId, user, lang) {
@@ -1041,6 +1777,9 @@ async function handleConversationStep(chatId, text, message) {
   if (state.step === "awaiting_link_code") {
     const lang = state.lang || "ru";
 
+    // A menu button is not a linking code — let the menu router answer
+    if (menuAction(text)) return false;
+
     state.attempts = (state.attempts || 0) + 1;
     if (state.attempts > LINK_MAX_ATTEMPTS) {
       userStates.delete(String(chatId));
@@ -1051,7 +1790,11 @@ async function handleConversationStep(chatId, text, message) {
     const result = await linkAccountByCode(chatId, text);
     if (result.ok) {
       userStates.delete(String(chatId));
-      await sendTelegramMessage(chatId, bt(lang, "bot.link.success", { name: result.user.displayName }));
+      const userLang = result.user.language || "ru";
+      await sendTelegramMessage(chatId, bt(userLang, "bot.link.success", { name: result.user.displayName }), {
+        reply_markup: mainKeyboard(userLang, result.user.role === "admin"),
+      });
+      await syncChatCommands(chatId, result.user);
       return true;
     }
 
@@ -1118,7 +1861,10 @@ async function processMessage(message) {
     if (result.ok) {
       userStates.delete(String(chatId));
       const userLang = result.user.language || "ru";
-      await sendTelegramMessage(chatId, bt(userLang, "bot.link.success", { name: result.user.displayName }));
+      await sendTelegramMessage(chatId, bt(userLang, "bot.link.success", { name: result.user.displayName }), {
+        reply_markup: mainKeyboard(userLang, result.user.role === "admin"),
+      });
+      await syncChatCommands(chatId, result.user);
     } else {
       await sendTelegramMessage(chatId, bt(langFromMessage(message), linkErrorKey(result.reason)));
     }
@@ -1129,7 +1875,9 @@ async function processMessage(message) {
 
   const user = await getUserByChatId(chatId);
   if (!user) {
-    await sendTelegramMessage(chatId, bt(langFromMessage(message), "bot.unauthorized"));
+    await sendTelegramMessage(chatId, bt(langFromMessage(message), "bot.menu.needJoin"), {
+      reply_markup: joinKeyboard(),
+    });
     return;
   }
 
@@ -1141,11 +1889,35 @@ async function processMessage(message) {
     return;
   }
 
-  // /cancel works everywhere; free text is routed to the active /edit session
+  // Plain text may be a menu button (labels are localized)
+  if (!command) {
+    const action = menuAction(text);
+    if (action) {
+      await handleMenuAction(action, chatId, user, lang);
+      return;
+    }
+  }
+
+  // /cancel closes an open wizard or the /edit session
   if (command === "/cancel") {
+    if (menuStates.has(String(chatId))) {
+      clearMenuState(chatId);
+      await sendTelegramMessage(chatId, bt(lang, "bot.menu.cancelled"), {
+        reply_markup: mainKeyboard(lang, user.role === "admin"),
+      });
+      return;
+    }
     if (editSessions.has(String(chatId))) await handleEditStep(chatId, "/cancel", user, lang);
-    else await sendTelegramMessage(chatId, bt(lang, "bot.edit.nothingToCancel"));
+    else {
+      await sendTelegramMessage(chatId, bt(lang, "bot.menu.cancelled"), {
+        reply_markup: mainKeyboard(lang, user.role === "admin"),
+      });
+    }
     return;
+  }
+
+  if (!command && menuStates.has(String(chatId))) {
+    if (await handleMenuStep(chatId, text, user, lang)) return;
   }
 
   if (!command && editSessions.has(String(chatId))) {
@@ -1153,14 +1925,20 @@ async function processMessage(message) {
   }
 
   switch (command) {
-    case "/edit":     await handleEditStart(chatId, lang);              return;
-    case "/low":      await handleLow(chatId, user, lang);              return;
-    case "/expiring": await handleExpiring(chatId, user, lang);         return;
-    case "/orders":   await handleOrders(chatId, user, lang);           return;
-    case "/stats":    await handleStats(chatId, user, lang);            return;
-    case "/find":     await handleFind(chatId, args, user, lang);       return;
-    case "/help":     await handleHelp(chatId, lang);                   return;
-    case "/search":   await handleSearch(chatId, args, user, lang);     return;
+    case "/menu":     await handleMenu(chatId, user, lang);                return;
+    case "/edit":     await handleEditStart(chatId, lang);                 return;
+    case "/add":      await handleMenuAction("add", chatId, user, lang);   return;
+    case "/users":    await handleMenuAction("users", chatId, user, lang); return;
+    case "/low":      await handleLow(chatId, user, lang);                 return;
+    case "/expiring": await handleExpiring(chatId, user, lang);            return;
+    case "/orders":   await handleOrders(chatId, user, lang);              return;
+    case "/stats":    await handleStats(chatId, user, lang);               return;
+    case "/find":     await handleFind(chatId, args, user, lang);          return;
+    case "/help":     await handleHelp(chatId, lang);                      return;
+    case "/search":
+      if (args) await handleSearch(chatId, args, user, lang);
+      else await handleMenuAction("search", chatId, user, lang);
+      return;
     default: break;
   }
 
@@ -1294,6 +2072,9 @@ async function startTelegramBotPolling() {
 
   activeToken = botToken;
   await initUpdateOffset(botToken);
+  await syncTelegramCommands().catch((err) => {
+    console.warn("[Telegram] Command menu sync failed:", err.message);
+  });
 
   pollingTimer = setInterval(() => { pollTelegramUpdates(); }, POLLING_INTERVAL_MS);
   console.log("[Telegram] Bot polling started.");
@@ -1321,4 +2102,5 @@ module.exports = {
   processMessage,
   linkAccountByCode,
   unlinkAccount,
+  syncTelegramCommands,
 };

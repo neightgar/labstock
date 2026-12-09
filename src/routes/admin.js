@@ -9,6 +9,7 @@ const updates = require("../services/updates");
 const { sendTelegramMessage } = require("../services/telegram");
 const mailer = require("../services/mailer");
 const registrationSvc = require("../services/registration");
+const { syncChatCommands } = require("../services/botCommands");
 const { startInventoryCheckJob } = require("../jobs/checkInventory");
 const {
   startTelegramBotPolling,
@@ -238,6 +239,14 @@ router.post("/users/:id/update", async (req, res) => {
 
   await logAudit(req.user.id, "user", id, "UPDATE", data);
 
+  // A role or language change also changes the bot command menu of that chat
+  if (target.telegramChatId) {
+    await syncChatCommands(target.telegramChatId, {
+      language: data.language || target.language,
+      role: finalRole,
+    }).catch(() => {});
+  }
+
   res.redirect("/admin?success=updated");
 });
 
@@ -253,6 +262,8 @@ router.post("/users/:id/delete", async (req, res) => {
   if (!target) return res.redirect("/admin");
 
   try {
+    // Workspace memberships block the FK; drop them before the account itself
+    await prisma.workspaceMember.deleteMany({ where: { userId: id } });
     await prisma.user.delete({ where: { id } });
   } catch (err) {
     // Users referenced by inventory rows / audit logs cannot be hard-deleted

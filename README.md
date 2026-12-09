@@ -273,6 +273,8 @@ All endpoints support filtering, sorting, and pagination. See Swagger for the fu
 
 Per-user options (low stock, expiring items, overdue deliveries, quiet hours) are in the same profile card. The admin panel lists linked accounts, sends a test message and restarts the bot.
 
+**Buttons instead of commands.** A linked account gets a persistent menu: **Search, Add, Edit, Orders, Summary, Help** — administrators additionally get **Users** (list / create / delete employees). An unlinked chat sees only the **/join** button, so a newcomer can only register. `/menu` reopens the menu, `/cancel` closes an open wizard.
+
 If `APP_URL` is configured, bot replies and daily digests contain direct links to item cards in the Web UI.
 
 **Commands:**
@@ -281,6 +283,9 @@ If `APP_URL` is configured, bot replies and daily digests contain direct links t
 |---------|-------------|
 | `/link <code>` | Link the account with a one-time code from the profile |
 | `/unlink` | Detach Telegram from the account |
+| `/menu` | Open the button menu |
+| `/add` | Add a reagent or consumable (step-by-step) |
+| `/users` | List, create and delete employees (administrator only) |
 | `/low` | Items below minimum stock |
 | `/expiring` | Items expiring within 30 days |
 | `/search <query>` | Full-text search |
@@ -298,7 +303,7 @@ An employee sends `/join` to the bot, chooses a username, enters their name and 
 Configure it in `/admin` → “Registration via Telegram”:
 
 - enable self-registration through the bot;
-- allowed e-mail domains, comma-separated (e.g. `jinr.ru, jinr.com`) — this limits registration to company mailboxes; empty means any domain, but e-mail verification is still mandatory;
+- allowed e-mail domains, comma-separated (e.g. `company.ru`) — this limits registration to company mailboxes; empty means any domain, but e-mail verification is still mandatory;
 - SMTP server, port, SSL/TLS, user, password and From address (the password is write-only), plus a button that sends a test e-mail.
 
 Spam protection: verified e-mail, domain allowlist, one active request per Telegram chat, max 3 codes per hour, max 5 code attempts, a 10-minute code lifetime and mandatory manual approval.

@@ -130,6 +130,10 @@ Before writing a file from scratch, check if an analog exists in `~/Projects/hom
 * Deep links in messages require `APP_URL` and are built in `src/utils/appUrl.js`.
 * Audit actions: `TELEGRAM_LINK`, `TELEGRAM_UNLINK`, `BOT_TEST_MESSAGE`, `BOT_RESTART`; `/edit` writes `UPDATE` for `reagent` or `consumable`.
 * `/edit` handles both reagents (float quantity) and consumables (integer quantity, rounded).
+* The bot is operated with a reply-keyboard menu (`telegramBot.js`): labels are localized and mapped back to actions by `menuAction()`. Default keyboard = Search, Add, Edit, Orders, Summary, Help; administrators get Users. An unlinked chat sees only `/join`.
+* Command lists are published per chat in `src/services/botCommands.js`: the default scope exposes `/join` only, linked chats get the role-specific list (`/users` for admins). They are re-published on bot start, after `/link`, after registration approval and after a role/language change in `/admin`.
+* Wizard state lives in `menuStates` (10 min TTL); `/cancel` closes it. Admins create employees from the bot with a generated password (shown once) and delete users — workspace memberships are removed first, because they block the user FK.
+* Bot user/inventory actions write AuditLog with `source: "telegram_bot"`.
 
 ## Self-Registration (Telegram)
 

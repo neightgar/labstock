@@ -16,6 +16,7 @@ const mailer = require("./mailer");
 const { bt } = require("./botI18n");
 const { sendTelegramMessage } = require("./telegram");
 const { logAudit } = require("../middleware/audit");
+const { syncChatCommands } = require("./botCommands");
 const { appUrl } = require("../utils/appUrl");
 
 const CODE_TTL_MS         = 10 * 60 * 1000;
@@ -338,6 +339,9 @@ async function approve(requestId, adminId, { role = "user", workspaceIds = [], p
     }),
   );
 
+  // Publish the ready-made menu commands for the new account
+  await syncChatCommands(request.telegramChatId, { language: request.language, role: finalRole }).catch(() => {});
+
   await logAudit(adminId, "user", user.id, "CREATE", {
     source: "telegram_registration",
     requestId: request.id,
@@ -391,4 +395,5 @@ module.exports = {
   confirmCode,
   approve,
   reject,
+  generatePassword,
 };

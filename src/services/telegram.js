@@ -4,6 +4,38 @@ const { getSetting } = require("./settings");
 const MAX_MESSAGE_LENGTH = 4000;
 
 /**
+ * Publish the bot command list (the “/” menu).
+ * scope/language are optional: without them the default scope is replaced.
+ */
+async function setTelegramCommands(commands, { languageCode = null, chatId = null } = {}) {
+  const token = await getSetting("BOT_TOKEN");
+  if (!token) return false;
+
+  const payload = { commands };
+  if (languageCode) payload.language_code = languageCode;
+  if (chatId) {
+    payload.scope = { type: "chat", chat_id: /^-?\d+$/.test(String(chatId)) ? Number(chatId) : String(chatId) };
+  }
+
+  try {
+    const response = await fetch(`https://api.telegram.org/bot${token}/setMyCommands`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+
+    if (!response.ok) {
+      console.error(`[Telegram] setMyCommands error: ${response.status} ${await response.text()}`);
+      return false;
+    }
+    return true;
+  } catch (error) {
+    console.error("[Telegram] setMyCommands failed:", error);
+    return false;
+  }
+}
+
+/**
  * Split a long plain-text message into chunks the Telegram API accepts.
  * Prefers newline boundaries, falls back to a hard cut when a single line
  * is longer than the limit.
@@ -54,4 +86,4 @@ async function sendTelegramMessage(chatId, text, options = {}) {
   }
 }
 
-module.exports = { sendTelegramMessage, splitMessage, MAX_MESSAGE_LENGTH };
+module.exports = { sendTelegramMessage, setTelegramCommands, splitMessage, MAX_MESSAGE_LENGTH };

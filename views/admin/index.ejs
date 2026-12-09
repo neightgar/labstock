@@ -21,6 +21,9 @@
     bot_test_sent: 'admin.success.botTestSent',
     bot_restarted: 'admin.success.botRestarted',
     telegram_unlinked: 'admin.success.telegramUnlinked',
+    registration_saved: 'admin.success.registrationSaved',
+    smtp_test_sent: 'admin.success.smtpTestSent',
+    registration_rejected: 'admin.success.registrationRejected',
   }[success]; %>
   <div class="status-banner" style="margin-bottom:20px"><%= t(msgKey || 'feedback.saved') %></div>
 <% } %>
@@ -38,6 +41,10 @@
     bot_test_failed:   'admin.error.botTestFailed',
     bot_disabled:      'admin.error.botDisabled',
     invalid_cron:      'admin.error.invalidCron',
+    registration_save_failed: 'admin.error.registrationSaveFailed',
+    smtp_no_recipient: 'admin.error.smtpNoRecipient',
+    smtp_test_failed:  'admin.error.smtpTestFailed',
+    registration_not_found: 'admin.error.registrationNotFound',
   }[error]; %>
   <div class="status-banner is-error" style="margin-bottom:20px"><%= t(errKey || 'feedback.error') %></div>
 <% } %>
@@ -303,6 +310,136 @@ document.getElementById('wsEditModal').addEventListener('click', function(e) {
                       onsubmit="return confirm('<%= t('admin.telegramLinks.confirmUnlink') %>')">
                   <button type="submit" class="btn btn-ghost btn-sm"><%= t('admin.telegramLinks.unlink') %></button>
                 </form>
+              </td>
+            </tr>
+            <% }); %>
+          </tbody>
+        </table>
+      </div>
+    <% } %>
+  </div>
+</div>
+
+<!-- ═══ Registration via Telegram ═══════════════════════ -->
+<div style="margin-bottom:32px">
+  <div class="settings-card" style="max-width:640px">
+    <div class="settings-card-icon">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="20" y1="8" x2="20" y2="14"/><line x1="23" y1="11" x2="17" y2="11"/></svg>
+    </div>
+    <h2 class="settings-card-title"><%= t('admin.registration.title') %></h2>
+    <p class="field-hint" style="margin-bottom:12px"><%= t('admin.registration.hint') %></p>
+
+    <form method="POST" action="/admin/registration" class="form-stack">
+      <label class="checkbox-label">
+        <input type="checkbox" name="regEnabled" value="1" <%= registration.enabled ? 'checked' : '' %>>
+        <span><%= t('admin.registration.enabled') %></span>
+      </label>
+
+      <label class="field">
+        <span class="field-label"><%= t('admin.registration.domains') %></span>
+        <input type="text" name="regDomains" value="<%= registration.domains %>" placeholder="jinr.ru, jinr.com">
+        <span class="field-hint"><%= t('admin.registration.domainsHint') %></span>
+      </label>
+
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label" for="smtpHost"><%= t('admin.registration.smtpHost') %></label>
+          <input type="text" id="smtpHost" name="smtpHost" class="form-input"
+                 value="<%= registration.smtp.host %>" placeholder="smtp.example.org" autocomplete="off">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="smtpPort"><%= t('admin.registration.smtpPort') %></label>
+          <input type="number" id="smtpPort" name="smtpPort" class="form-input"
+                 value="<%= registration.smtp.port %>" placeholder="587" min="1" max="65535">
+        </div>
+      </div>
+
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label" for="smtpUser"><%= t('admin.registration.smtpUser') %></label>
+          <input type="text" id="smtpUser" name="smtpUser" class="form-input"
+                 value="<%= registration.smtp.user %>" autocomplete="off">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="smtpPassword"><%= t('admin.registration.smtpPassword') %></label>
+          <input type="password" id="smtpPassword" name="smtpPassword" class="form-input"
+                 autocomplete="new-password"
+                 placeholder="<%= registration.smtp.passwordSet ? t('admin.registration.passwordKeep') : '' %>">
+        </div>
+      </div>
+
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label" for="smtpFrom"><%= t('admin.registration.smtpFrom') %></label>
+          <input type="text" id="smtpFrom" name="smtpFrom" class="form-input"
+                 value="<%= registration.smtp.from %>" placeholder="LabStock &lt;no-reply@example.org&gt;">
+        </div>
+        <div style="display:flex;align-items:flex-end;padding-bottom:6px">
+          <label class="checkbox-label">
+            <input type="checkbox" name="smtpSecure" value="1" <%= registration.smtp.secure ? 'checked' : '' %>>
+            <span><%= t('admin.registration.smtpSecure') %></span>
+          </label>
+        </div>
+      </div>
+
+      <% if (registration.smtp.passwordSet) { %>
+        <label class="checkbox-label">
+          <input type="checkbox" name="smtpPasswordClear" value="1">
+          <span><%= t('admin.registration.clearPassword') %></span>
+        </label>
+      <% } %>
+
+      <div>
+        <button type="submit" class="btn btn-primary btn-sm"><%= t('btn.save') %></button>
+      </div>
+    </form>
+
+    <hr style="border:none;border-top:1px solid var(--border-subtle);margin:16px 0">
+
+    <form method="POST" action="/admin/registration/test"
+          style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap">
+      <label class="field" style="flex:1;min-width:220px">
+        <span class="field-label"><%= t('admin.registration.testTo') %></span>
+        <input type="email" name="testTo" class="form-input" placeholder="admin@example.org">
+      </label>
+      <button type="submit" class="btn btn-ghost btn-sm"><%= t('admin.registration.testSend') %></button>
+    </form>
+  </div>
+</div>
+
+<!-- ═══ Registration requests ═══════════════════════════ -->
+<div style="margin-bottom:32px">
+  <div class="settings-card" style="max-width:780px">
+    <div class="settings-card-icon">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>
+    </div>
+    <h2 class="settings-card-title"><%= t('admin.registration.requests') %></h2>
+
+    <% if (registrations.length === 0) { %>
+      <p class="field-hint" style="margin:0"><%= t('admin.registration.requestsEmpty') %></p>
+    <% } else { %>
+      <div class="data-table-wrap" style="margin-top:12px">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th><%= t('field.username') %></th>
+              <th><%= t('field.displayName') %></th>
+              <th>E-mail</th>
+              <th>Telegram</th>
+              <th><%= t('admin.registration.created') %></th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            <% registrations.forEach(function(r) { %>
+            <tr>
+              <td class="cell-mono"><%= r.username %></td>
+              <td><%= r.displayName %></td>
+              <td class="cell-mono"><%= r.email %></td>
+              <td class="cell-mono"><%= r.telegramUsername ? '@' + r.telegramUsername : r.telegramChatId %></td>
+              <td class="cell-mono"><%= new Date(r.createdAt).toLocaleDateString(currentLang === 'ru' ? 'ru-RU' : 'en-GB') %></td>
+              <td class="td-actions">
+                <a href="/admin/registrations/<%= r.id %>" class="btn btn-ghost btn-sm"><%= t('admin.registration.review') %></a>
               </td>
             </tr>
             <% }); %>

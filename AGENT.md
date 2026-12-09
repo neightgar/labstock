@@ -31,6 +31,7 @@ Self-hosted on Synology NAS via Docker. Based on the architecture of home-apothe
 * exceljs (XLSX/CSV export/import)
 * cookie-parser (for i18n language persistence)
 * node-cron (backups, notifications)
+* nodemailer (SMTP: registration confirmation codes and credential e-mails)
 * Origin/Referer CSRF check for state-changing browser requests
 
 ## Architecture Rules
@@ -130,6 +131,15 @@ Before writing a file from scratch, check if an analog exists in `~/Projects/hom
 * Audit actions: `TELEGRAM_LINK`, `TELEGRAM_UNLINK`, `BOT_TEST_MESSAGE`, `BOT_RESTART`; `/edit` writes `UPDATE` for `reagent` or `consumable`.
 * `/edit` handles both reagents (float quantity) and consumables (integer quantity, rounded).
 
+## Self-Registration (Telegram)
+
+* Flow: `/join` in the bot → username → display name → work e-mail → 6-digit code by e-mail → request `PENDING` → admin approves in `/admin` (role, workspaces, optional password)
+* Models: `RegistrationRequest` (`src/services/registration.js`); statuses `EMAIL_PENDING` → `PENDING` → `APPROVED` / `REJECTED`, `CANCELLED` for aborted or expired ones (rows are kept for rate limiting)
+* Spam protection: `REG_ENABLED` switch, `REG_EMAIL_DOMAINS` allowlist (comma-separated, empty = any domain), e-mail verification, one active request per chat, 3 codes/hour, 5 code attempts, 10-minute TTL, manual admin approval
+* SMTP settings (`SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`) live in the `settings` table and are edited in `/admin` → “Registration via Telegram”; the password is write-only (empty field keeps the stored value) and `POST /admin/registration/test` sends a test e-mail
+* `src/services/mailer.js` is the only module that talks to nodemailer; `sendMail` throws when SMTP is not configured, so registration is blocked until an admin sets it up
+* Approval creates the user, assigns workspaces, links `telegramChatId`, e-mails the password (shown once in the UI if delivery fails) and writes audit `CREATE` with `source: "telegram_registration"`; rejection writes `REGISTRATION_REJECTED`
+
 ## Error Handling
 
 * Centralized middleware for Express errors — honours `err.status`, renders 403/404/500 pages and returns JSON for `/api/*`
@@ -150,7 +160,16 @@ Before writing a file from scratch, check if an analog exists in `~/Projects/hom
 * CSRF: same-origin Origin/Referer check for POST/PUT/PATCH/DELETE (`src/middleware/csrf.js`); `/api/*` is exempt and relies on the API key
 * REST API: `X-API-Key` header (per-user key generated in `/profile`) or an active browser session
 * Workspace isolation lives in services (`wsWhere` / `assertAccess`) and applies to trash restore/force-delete too
+* Self-registration never creates accounts by itself: a verified e-mail, an allowed domain and an administrator decision are required (`src/services/registration.js`)
 * Every CUD operation (inventory, orders, protocols, users, workspaces, reference tables) writes to AuditLog
+
+## Git & Release Workflow
+
+* Never run `git push` without a separate, explicit instruction from the user (e.g. “push it”, «выложи на GitHub») — edit and commit locally only
+* Keep history logical: one commit per coherent change set, conventional messages (`feat(scope): …`, `fix(scope): …`) with a short body describing the important details
+* Never commit secrets or runtime data: `.env`, `data/*.db*`, `uploads/`, `backups/` are ignored — check with `git check-ignore` before committing
+* Schema changes ship with their migration in the same commit; the Docker entrypoint applies pending migrations on start (`prisma migrate deploy`)
+* Report the result locally (commit hash, changed files, validation) instead of pushing by default
 
 ## What NOT to Do
 
@@ -159,6 +178,7 @@ Before writing a file from scratch, check if an analog exists in `~/Projects/hom
 * Do not add frontend frameworks (React, Vue, etc.)
 * Do not use TypeScript
 * Do not register async handlers with a bare `express.Router()` — use `createRouter()`
+* Do not push to GitHub without an explicit instruction from the user
 * Do not overengineer — if home-apothecary does it simply, keep it simple
 * Tests are not required at this stage
 

@@ -19,6 +19,7 @@
 - **Full-text search** — global FTS5 search across all entity types
 - **QR codes** — generate and download QR codes for equipment cards
 - **Telegram Bot** — `/low`, `/expiring`, `/search`, `/orders`, daily push notifications
+- **Self-registration** — bot `/join` with work e-mail verification, domain allowlist and administrator approval
 - **REST API** — full CRUD API with Swagger UI at `/api/v1/docs`
 - **Bilingual UI** — Russian and English, switchable per user
 - **Auto-backup** — daily WAL-safe SQLite snapshots with change detection and 7-day rotation
@@ -38,6 +39,7 @@
 | Auth | bcrypt + express-session |
 | Excel | exceljs |
 | Scheduling | node-cron |
+| E-mail | nodemailer (SMTP for registration codes) |
 | Containerisation | Docker (multi-arch: amd64 / arm64) |
 
 ---
@@ -218,7 +220,7 @@ All configuration is done via environment variables (`.env`):
 | `UPDATE_CHECK_INTERVAL` | Cron expression for the update check | `0 6 * * *` |
 | `PUID` / `PGID` | UID/GID used for mounted file ownership | `1000` |
 
-> **Telegram Bot** is configured through the admin panel at `/admin` — no `.env` variables needed.
+> **Telegram Bot, SMTP and self-registration** are configured through the admin panel at `/admin` — no `.env` variables needed.
 
 ---
 
@@ -248,6 +250,7 @@ All configuration is done via environment variables (`.env`):
 2. **Setup Wizard** — create the first administrator account
 3. Go to `/admin` → create Workspaces and invite users
 4. Go to `/admin` → configure Telegram Bot (optional)
+5. Go to `/admin` → “Registration via Telegram” to enable self-registration and set SMTP + allowed e-mail domains (optional)
 
 ---
 
@@ -285,7 +288,20 @@ If `APP_URL` is configured, bot replies and daily digests contain direct links t
 | `/orders` | Active orders with quantities and suppliers |
 | `/stats` | Inventory summary |
 | `/edit` | Change the quantity of a reagent or consumable |
+| `/join` | Self-registration (only when enabled by an administrator) |
 | `/help` | List of commands |
+
+### Self-registration
+
+An employee sends `/join` to the bot, chooses a username, enters their name and a work e-mail, then confirms a 6-digit code sent to that address. The request appears in `/admin` → “Registration requests”, where an administrator selects the role and workspaces (or rejects it). The password is generated and sent to the confirmed e-mail — it is also shown once in the admin panel if delivery fails.
+
+Configure it in `/admin` → “Registration via Telegram”:
+
+- enable self-registration through the bot;
+- allowed e-mail domains, comma-separated (e.g. `jinr.ru, jinr.com`) — this limits registration to company mailboxes; empty means any domain, but e-mail verification is still mandatory;
+- SMTP server, port, SSL/TLS, user, password and From address (the password is write-only), plus a button that sends a test e-mail.
+
+Spam protection: verified e-mail, domain allowlist, one active request per Telegram chat, max 3 codes per hour, max 5 code attempts, a 10-minute code lifetime and mandatory manual approval.
 
 ---
 

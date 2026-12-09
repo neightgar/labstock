@@ -6,6 +6,7 @@ const { search } = require("./search");
 const { parseChange, applyChange } = require("../utils/unitConverter");
 const { logAudit } = require("../middleware/audit");
 const { itemLink, pageLink } = require("../utils/appUrl");
+const registration = require("./registration");
 
 const POLLING_INTERVAL_MS = 5000;
 const EXPIRY_WINDOW_DAYS  = 30; // /expiring command window
@@ -168,6 +169,142 @@ async function unlinkAccount(chatId, user) {
 
 function linkErrorKey(reason) {
   return reason === "expired" ? "bot.link.expired" : "bot.link.invalid";
+}
+
+// ── /join (self-registration) ─────────────────────────────
+
+function regErrorKey(error) {
+  return {
+    disabled:          "bot.reg.disabled",
+    no_smtp:           "bot.reg.noSmtp",
+    bad_username:      "bot.reg.badUsername",
+    username_taken:    "bot.reg.usernameTaken",
+    bad_name:          "bot.reg.badName",
+    bad_email:         "bot.reg.badEmail",
+    already_pending:   "bot.reg.awaitingAdmin",
+    rate_limited:      "bot.reg.rateLimited",
+    mail_failed:       "bot.reg.mailFailed",
+    no_request:        "bot.reg.noRequest",
+    code_invalid:      "bot.reg.codeInvalid",
+    code_expired:      "bot.reg.codeExpired",
+    too_many_attempts: "bot.reg.tooManyAttempts",
+  }[error] || "bot.reg.error";
+}
+
+async function handleJoinStart(chatId, message, lang) {
+  const linked = await getUserByChatId(chatId);
+  if (linked) {
+    await sendTelegramMessage(chatId, bt(lang, "bot.reg.alreadyLinked"));
+    return;
+  }
+
+  const pending = await registration.getPendingForChat(chatId);
+  if (pending && pending.status === "PENDING") {
+    await sendTelegramMessage(chatId, bt(lang, "bot.reg.awaitingAdmin"));
+    return;
+  }
+  if (pending && pending.status === "EMAIL_PENDING") {
+    userStates.set(String(chatId), { step: "join_code", lang });
+    await sendTelegramMessage(chatId, bt(lang, "bot.reg.askCode", { email: pending.email }));
+    return;
+  }
+
+  if (!(await registration.isEnabled())) {
+    await sendTelegramMessage(chatId, bt(lang, "bot.reg.disabled"));
+    return;
+  }
+  if (!(await registration.isMailConfigured())) {
+    await sendTelegramMessage(chatId, bt(lang, "bot.reg.noSmtp"));
+    return;
+  }
+
+  userStates.set(String(chatId), { step: "join_username", lang });
+  await sendTelegramMessage(chatId, bt(lang, "bot.reg.askUsername"));
+}
+
+async function handleJoinStep(chatId, text, state, message) {
+  const lang  = state.lang || "ru";
+  const value = String(text || "").trim();
+  const telegramUsername = state.telegramUsername ||
+    (message && message.from && message.from.username) || null;
+
+  // Commands are routed as usual — /cancel is handled before this point
+  if (value.startsWith("/")) return false;
+
+  if (state.step === "join_username") {
+    if (!/^[A-Za-z0-9_.-]{3,32}$/.test(value)) {
+      await sendTelegramMessage(chatId, bt(lang, "bot.reg.badUsername"));
+      return true;
+    }
+    if (await registration.usernameTaken(value)) {
+      await sendTelegramMessage(chatId, bt(lang, "bot.reg.usernameTaken"));
+      return true;
+    }
+
+    userStates.set(String(chatId), { ...state, step: "join_name", username: value, telegramUsername });
+    await sendTelegramMessage(chatId, bt(lang, "bot.reg.askName"));
+    return true;
+  }
+
+  if (state.step === "join_name") {
+    if (value.length < 2 || value.length > 64) {
+      await sendTelegramMessage(chatId, bt(lang, "bot.reg.badName"));
+      return true;
+    }
+
+    userStates.set(String(chatId), { ...state, step: "join_email", displayName: value, telegramUsername });
+    await sendTelegramMessage(chatId, bt(lang, "bot.reg.askEmail"));
+    return true;
+  }
+
+  if (state.step === "join_email") {
+    const result = await registration.startRequest({
+      chatId,
+      telegramUsername,
+      username:         state.username,
+      displayName:      state.displayName,
+      email:            value,
+      language:         lang,
+    });
+
+    if (!result.ok) {
+      await sendTelegramMessage(chatId, bt(lang, regErrorKey(result.error)));
+
+      if (["bad_username", "username_taken"].includes(result.error)) {
+        userStates.set(String(chatId), { step: "join_username", lang, telegramUsername });
+      } else if (["disabled", "no_smtp", "already_pending", "rate_limited", "mail_failed"].includes(result.error)) {
+        userStates.delete(String(chatId));
+      }
+      return true;
+    }
+
+    userStates.set(String(chatId), { ...state, step: "join_code", email: value });
+    await sendTelegramMessage(chatId, bt(lang, "bot.reg.codeSent", {
+      email: value,
+      minutes: 10,
+    }));
+    return true;
+  }
+
+  if (state.step === "join_code") {
+    const result = await registration.confirmCode(chatId, value);
+
+    if (!result.ok) {
+      await sendTelegramMessage(chatId, bt(lang, regErrorKey(result.error)));
+
+      if (["code_expired", "too_many_attempts", "no_request"].includes(result.error)) {
+        userStates.delete(String(chatId));
+        await registration.cancelRequest(chatId);
+      }
+      return true;
+    }
+
+    userStates.delete(String(chatId));
+    await sendTelegramMessage(chatId, bt(lang, "bot.reg.submitted"));
+    return true;
+  }
+
+  return false;
 }
 
 // ── Shared formatting helpers ─────────────────────────────
@@ -893,9 +1030,13 @@ async function handleHelp(chatId, lang) {
 
 // ── State machine (account linking) ──────────────────────
 
-async function handleConversationStep(chatId, text) {
+async function handleConversationStep(chatId, text, message) {
   const state = userStates.get(String(chatId));
   if (!state) return false;
+
+  if (state.step && state.step.startsWith("join_")) {
+    return handleJoinStep(chatId, text, state, message);
+  }
 
   if (state.step === "awaiting_link_code") {
     const lang = state.lang || "ru";
@@ -952,6 +1093,20 @@ async function processMessage(message) {
     return;
   }
 
+  // Self-registration flow (creates a pending request after e-mail verification)
+  if (command === "/join") {
+    await handleJoinStart(chatId, message, langFromMessage(message));
+    return;
+  }
+
+  // /cancel aborts an unfinished /join flow before the account exists
+  if (command === "/cancel" && String(userStates.get(String(chatId))?.step || "").startsWith("join_")) {
+    userStates.delete(String(chatId));
+    await registration.cancelRequest(chatId);
+    await sendTelegramMessage(chatId, bt(langFromMessage(message), "bot.reg.cancelled"));
+    return;
+  }
+
   // /link works before the account is linked (and can rebind a chat)
   if (command === "/link") {
     if (!args) {
@@ -970,7 +1125,7 @@ async function processMessage(message) {
     return;
   }
 
-  if (await handleConversationStep(chatId, text)) return;
+  if (await handleConversationStep(chatId, text, message)) return;
 
   const user = await getUserByChatId(chatId);
   if (!user) {

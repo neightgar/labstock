@@ -7,6 +7,8 @@ const { logAudit }     = require("../middleware/audit");
 const { getSetting, setSetting, invalidateSettingsCache } = require("../services/settings");
 const updates = require("../services/updates");
 const { sendTelegramMessage } = require("../services/telegram");
+const mailer = require("../services/mailer");
+const registrationSvc = require("../services/registration");
 const { startInventoryCheckJob } = require("../jobs/checkInventory");
 const {
   startTelegramBotPolling,
@@ -53,7 +55,46 @@ async function loadAdminData() {
     }),
     getSetting("BOT_NOTIFY_CRON"),
   ]);
-  return { users, workspaces, botToken, botActive, updateStatus, linkedUsers, notifyCron };
+
+  const [
+    registrations,
+    regEnabled,
+    regDomains,
+    smtpHost,
+    smtpPort,
+    smtpSecure,
+    smtpUser,
+    smtpFrom,
+    smtpPassword,
+  ] = await Promise.all([
+    registrationSvc.listByStatus("PENDING"),
+    getSetting("REG_ENABLED"),
+    getSetting("REG_EMAIL_DOMAINS"),
+    getSetting("SMTP_HOST"),
+    getSetting("SMTP_PORT"),
+    getSetting("SMTP_SECURE"),
+    getSetting("SMTP_USER"),
+    getSetting("SMTP_FROM"),
+    getSetting("SMTP_PASSWORD"),
+  ]);
+
+  const registration = {
+    enabled: regEnabled === "true",
+    domains: regDomains || "",
+    smtp: {
+      host:        smtpHost || "",
+      port:        smtpPort || "",
+      secure:      smtpSecure === "true",
+      user:        smtpUser || "",
+      from:        smtpFrom || "",
+      passwordSet: Boolean(smtpPassword),
+    },
+  };
+
+  return {
+    users, workspaces, botToken, botActive, updateStatus, linkedUsers, notifyCron,
+    registrations, registration,
+  };
 }
 
 async function loadUserFormRefs() {
@@ -74,7 +115,10 @@ async function syncUserWorkspaces(userId, workspaceIds) {
 
 // ── GET /admin ────────────────────────────────────────────
 router.get("/", async (req, res) => {
-  const { users, workspaces, botToken, botActive, updateStatus, linkedUsers, notifyCron } = await loadAdminData();
+  const {
+    users, workspaces, botToken, botActive, updateStatus,
+    linkedUsers, notifyCron, registrations, registration,
+  } = await loadAdminData();
 
   res.render("admin/index", {
     users,
@@ -85,6 +129,8 @@ router.get("/", async (req, res) => {
     update:    updateStatus,
     linkedUsers,
     notifyCron: notifyCron || "",
+    registrations,
+    registration,
     success: req.query.success || null,
     error:   req.query.error   || null,
   });
@@ -376,6 +422,110 @@ router.post("/check-updates", async (req, res) => {
     console.error("[admin] update check failed:", err);
     res.redirect("/admin?error=update_check_failed");
   }
+});
+
+// ── POST /admin/registration ──────────────────────────────
+// Registration switch, allowed e-mail domains and SMTP connection.
+router.post("/registration", async (req, res) => {
+  const body    = req.body || {};
+  const port    = parseInt(body.smtpPort, 10);
+  const enabled = body.regEnabled === "1" || body.regEnabled === "true";
+
+  try {
+    await setSetting("REG_ENABLED", enabled ? "true" : "false");
+    await setSetting("REG_EMAIL_DOMAINS", String(body.regDomains || "").trim() || null);
+    await setSetting("SMTP_HOST",   String(body.smtpHost || "").trim() || null);
+    await setSetting("SMTP_PORT",   Number.isInteger(port) && port > 0 ? String(port) : null);
+    await setSetting("SMTP_SECURE", body.smtpSecure === "1" || body.smtpSecure === "true" ? "true" : "false");
+    await setSetting("SMTP_USER",   String(body.smtpUser || "").trim() || null);
+    await setSetting("SMTP_FROM",   String(body.smtpFrom || "").trim() || null);
+
+    // Password is write-only: an empty field keeps the current value
+    const password = String(body.smtpPassword || "").trim();
+    if (password) await setSetting("SMTP_PASSWORD", password);
+    if (body.smtpPasswordClear === "1") await setSetting("SMTP_PASSWORD", null);
+
+    invalidateSettingsCache();
+    await logAudit(req.user.id, "settings", 0, "REGISTRATION_SETTINGS", {
+      enabled,
+      domains:  String(body.regDomains || "").trim() || null,
+      smtpHost: String(body.smtpHost || "").trim() || null,
+    });
+
+    res.redirect("/admin?success=registration_saved");
+  } catch (err) {
+    console.error("[admin] registration settings save failed:", err);
+    res.redirect("/admin?error=registration_save_failed");
+  }
+});
+
+// ── POST /admin/registration/test ─────────────────────────
+router.post("/registration/test", async (req, res) => {
+  const to = String(req.body?.testTo || "").trim();
+  if (!to) return res.redirect("/admin?error=smtp_no_recipient");
+
+  try {
+    await mailer.verify();
+    await mailer.sendMail({
+      to,
+      subject: res.locals.t("admin.registration.testSubject"),
+      text:    res.locals.t("admin.registration.testBody"),
+    });
+    res.redirect("/admin?success=smtp_test_sent");
+  } catch (err) {
+    console.error("[admin] SMTP test failed:", err.message);
+    res.redirect("/admin?error=smtp_test_failed");
+  }
+});
+
+// ── GET /admin/registrations/:id ──────────────────────────
+router.get("/registrations/:id", async (req, res) => {
+  const id = parseInt(req.params.id);
+  const request = await registrationSvc.getRequestById(id);
+  if (!request) return res.redirect("/admin?error=registration_not_found");
+
+  const workspaces = await prisma.workspace.findMany({ orderBy: { nameRu: "asc" } });
+  res.render("admin/registration-review", {
+    request,
+    workspaces,
+    result: null,
+    error:  req.query.error ? res.locals.t("admin.registration.notPending") : null,
+  });
+});
+
+// ── POST /admin/registrations/:id/approve ─────────────────
+router.post("/registrations/:id/approve", async (req, res) => {
+  const id = parseInt(req.params.id);
+  const workspaces = await prisma.workspace.findMany({ orderBy: { nameRu: "asc" } });
+
+  const result = await registrationSvc.approve(id, req.user.id, {
+    role:         req.body.role,
+    workspaceIds: req.body.workspaceIds || [],
+    password:     req.body.password || "",
+  });
+
+  const request = await registrationSvc.getRequestById(id);
+
+  if (!result.ok) {
+    const key = result.error === "username_taken"
+      ? "admin.registration.errUsernameTaken"
+      : "admin.registration.notPending";
+
+    return res.status(400).render("admin/registration-review", {
+      request, workspaces, result: null, error: res.locals.t(key),
+    });
+  }
+
+  res.render("admin/registration-review", { request, workspaces, result, error: null });
+});
+
+// ── POST /admin/registrations/:id/reject ──────────────────
+router.post("/registrations/:id/reject", async (req, res) => {
+  const id = parseInt(req.params.id);
+  const result = await registrationSvc.reject(id, req.user.id, req.body.reason || "");
+
+  if (!result.ok) return res.redirect(`/admin/registrations/${id}?error=not_pending`);
+  res.redirect("/admin?success=registration_rejected");
 });
 
 module.exports = router;

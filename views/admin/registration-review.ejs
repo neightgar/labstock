@@ -1,0 +1,125 @@
+<%
+  pageTitle = t('admin.registration.reviewTitle');
+  active = 'admin';
+  extraScripts = '';
+
+  var badgeClass = request.status === 'APPROVED'
+    ? 'status-working'
+    : request.status === 'REJECTED'
+      ? 'status-decommissioned'
+      : 'status-repair';
+%>
+<%- include('../layouts/top', { pageTitle, active, extraScripts }) %>
+
+<nav class="breadcrumb">
+  <a href="/admin"><%= t('nav.adminPanel') %></a>
+  <span class="breadcrumb-sep">›</span>
+  <span><%= request.username %></span>
+</nav>
+
+<% if (result) { %>
+  <div class="status-banner" style="margin-bottom:16px">
+    <%= t('admin.registration.approvedBanner', { username: result.user.username }) %>
+    <%= result.mailSent ? t('admin.registration.sentByMail') : t('admin.registration.mailFailedNote') %>
+  </div>
+
+  <div class="settings-card" style="max-width:640px;margin-bottom:20px">
+    <h2 class="settings-card-title"><%= t('admin.registration.credentials') %></h2>
+    <div class="form-stack">
+      <div class="field">
+        <span class="field-label"><%= t('field.username') %></span>
+        <code style="font-family:var(--font-mono)"><%= result.user.username %></code>
+      </div>
+      <div class="field">
+        <span class="field-label"><%= t('field.password') %></span>
+        <code style="font-family:var(--font-mono)"><%= result.password %></code>
+      </div>
+    </div>
+    <p class="field-hint" style="margin-top:10px"><%= t('admin.registration.credentialsOnce') %></p>
+  </div>
+<% } %>
+
+<% if (error) { %>
+  <div class="status-banner is-error" style="margin-bottom:16px"><%= error %></div>
+<% } %>
+
+<div class="settings-card" style="max-width:640px;margin-bottom:20px">
+  <h2 class="settings-card-title"><%= t('admin.registration.requestTitle') %></h2>
+
+  <div class="form-stack" style="font-size:0.86rem;margin-top:6px">
+    <div><%= t('field.username') %>: <code><%= request.username %></code></div>
+    <div><%= t('field.displayName') %>: <%= request.displayName %></div>
+    <div>E-mail: <code><%= request.email %></code></div>
+    <div>Telegram: <code><%= request.telegramUsername ? '@' + request.telegramUsername : request.telegramChatId %></code></div>
+    <div>
+      <%= t('admin.registration.created') %>:
+      <%= new Date(request.createdAt).toLocaleString(currentLang === 'ru' ? 'ru-RU' : 'en-GB') %>
+    </div>
+    <div>
+      <%= t('admin.registration.status') %>:
+      <span class="status-badge <%= badgeClass %>"><%= request.status %></span>
+    </div>
+    <% if (request.rejectReason) { %>
+      <div><%= t('admin.registration.rejectReason') %>: <%= request.rejectReason %></div>
+    <% } %>
+  </div>
+
+  <% if (request.status === 'PENDING') { %>
+    <hr style="border:none;border-top:1px solid var(--border-subtle);margin:16px 0">
+
+    <form method="POST" action="/admin/registrations/<%= request.id %>/approve" class="form-stack">
+      <h3 class="settings-card-title"><%= t('admin.registration.approve') %></h3>
+
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label" for="role"><%= t('admin.col.role') %></label>
+          <select id="role" name="role" class="form-input">
+            <option value="user"><%= t('admin.role.user') %></option>
+            <option value="admin"><%= t('admin.role.admin') %></option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="password"><%= t('admin.registration.password') %></label>
+          <input type="text" id="password" name="password" class="form-input"
+                 placeholder="<%= t('admin.registration.passwordAuto') %>" autocomplete="off">
+        </div>
+      </div>
+
+      <div class="form-group">
+        <span class="form-label"><%= t('admin.workspace.assignLabel') %></span>
+        <div style="display:flex;flex-wrap:wrap;gap:10px">
+          <% workspaces.forEach(function(ws) { %>
+            <label class="checkbox-label">
+              <input type="checkbox" name="workspaceIds" value="<%= ws.id %>">
+              <span><%= currentLang === 'en' ? (ws.nameEn || ws.nameRu) : ws.nameRu %></span>
+            </label>
+          <% }); %>
+        </div>
+        <span class="field-hint"><%= t('admin.registration.workspacesHint') %></span>
+      </div>
+
+      <div>
+        <button type="submit" class="btn btn-primary btn-sm"><%= t('admin.registration.approveBtn') %></button>
+      </div>
+    </form>
+
+    <hr style="border:none;border-top:1px solid var(--border-subtle);margin:16px 0">
+
+    <form method="POST" action="/admin/registrations/<%= request.id %>/reject" class="form-stack"
+          onsubmit="return confirm('<%= t('admin.registration.rejectConfirm') %>')">
+      <div class="form-group">
+        <label class="form-label" for="reason"><%= t('admin.registration.rejectReason') %></label>
+        <input type="text" id="reason" name="reason" class="form-input">
+      </div>
+      <div>
+        <button type="submit" class="btn btn-danger btn-sm"><%= t('admin.registration.rejectBtn') %></button>
+      </div>
+    </form>
+  <% } %>
+</div>
+
+<div>
+  <a href="/admin" class="btn btn-ghost btn-sm">← <%= t('btn.back') %></a>
+</div>
+
+<%- include('../layouts/bottom') %>

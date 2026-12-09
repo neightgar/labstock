@@ -337,3 +337,28 @@ model WorkspaceMember {
   @@id([userId, workspaceId])
   @@map("workspace_members")
 }
+
+// ─── Заявки на регистрацию через Telegram-бота ─────────────────────────────
+
+model RegistrationRequest {
+  id                  Int       @id @default(autoincrement())
+  telegramChatId      String    @map("telegram_chat_id")
+  telegramUsername    String?   @map("telegram_username")
+  username            String
+  displayName         String    @map("display_name")
+  email               String
+  language            String    @default("ru")
+  status              String    @default("EMAIL_PENDING") // EMAIL_PENDING | PENDING | APPROVED | REJECTED | CANCELLED
+  emailCodeHash       String?   @map("email_code_hash")
+  emailCodeExpiresAt  DateTime? @map("email_code_expires_at")
+  emailAttempts       Int       @default(0) @map("email_attempts")
+  verifiedAt          DateTime? @map("verified_at")
+  decidedAt           DateTime? @map("decided_at")
+  decidedBy           Int?      @map("decided_by")
+  rejectReason        String?   @map("reject_reason")
+  createdAt           DateTime  @default(now()) @map("created_at")
+
+  @@index([status])
+  @@index([telegramChatId])
+  @@map("registration_requests")
+}

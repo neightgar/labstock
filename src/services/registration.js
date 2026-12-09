@@ -138,10 +138,20 @@ async function listByStatus(status) {
   });
 }
 
-/** Drop the unfinished request of a chat (/cancel). Rows are kept for rate limiting. */
+/**
+ * Drop the unfinished request of a chat (/cancel): the e-mail code stage and a
+ * verified request whose workspace has not been chosen yet.
+ * Rows are kept for rate limiting.
+ */
 async function cancelRequest(chatId) {
   await prisma.registrationRequest.updateMany({
-    where: { telegramChatId: String(chatId), status: "EMAIL_PENDING" },
+    where: {
+      telegramChatId: String(chatId),
+      OR: [
+        { status: "EMAIL_PENDING" },
+        { status: "PENDING", verifiedAt: { not: null }, decidedAt: null },
+      ],
+    },
     data: { status: "CANCELLED" },
   });
 }
@@ -253,21 +263,10 @@ async function confirmCode(chatId, rawCode) {
     },
   });
 
-  // Self-registration enabled → the confirmed e-mail code is enough:
-  // the account is created immediately, without an administrator decision.
+  // Self-registration enabled → the e-mail is verified; the employee now picks
+  // a workspace (or creates a new one) and the account is created right away.
   if ((await getSetting("REG_ENABLED")) === "true") {
-    try {
-      const created = await activateAccount(updated, {
-        workspaceIds: await getRegistrationWorkspaceIds(),
-        notifyUser:   false,
-      });
-
-      await notifyAdminsCreated(created.user, updated);
-      return { ok: true, request: created.request, autoApproved: true, user: created.user };
-    } catch (err) {
-      console.error("[registration] auto-activation failed:", err.message);
-      // fall through: keep the request for a manual decision
-    }
+    return { ok: true, request: updated, needsWorkspace: true };
   }
 
   await notifyAdmins(updated);
@@ -294,7 +293,7 @@ async function notifyAdmins(request) {
 }
 
 /** Inform administrators that an account was created automatically after verification. */
-async function notifyAdminsCreated(user, request) {
+async function notifyAdminsCreated(user, request, workspace = null) {
   const admins = await prisma.user.findMany({
     where: { role: "admin", telegramChatId: { not: null } },
     select: { telegramChatId: true, language: true },
@@ -304,8 +303,9 @@ async function notifyAdminsCreated(user, request) {
     await sendTelegramMessage(
       admin.telegramChatId,
       bt(admin.language || "ru", "bot.reg.adminCreated", {
-        username: user.username,
-        email:    request.email,
+        username:  user.username,
+        email:     request.email,
+        workspace: workspace ? ((admin.language === "en" && workspace.nameEn) ? workspace.nameEn : workspace.nameRu) : "\u2014",
       }),
     );
   }
@@ -314,16 +314,60 @@ async function notifyAdminsCreated(user, request) {
 // ── Admin decision / automatic activation ─────────────────
 
 /**
- * Workspaces for accounts created by /join: REG_WORKSPACE_ID when it points at
- * an existing workspace, otherwise the first workspace.
+ * Workspace picked by the registrant: an existing one by id, or a new one
+ * created from the given name (a new lab group may not exist yet).
  */
-async function getRegistrationWorkspaceIds() {
-  const configured = parseInt(await getSetting("REG_WORKSPACE_ID"), 10);
-  const workspaces = await prisma.workspace.findMany({ orderBy: { id: "asc" }, select: { id: true } });
+async function resolveRegistrationWorkspace({ workspaceId = null, newWorkspaceName = null } = {}) {
+  if (newWorkspaceName) {
+    const name = String(newWorkspaceName).trim().slice(0, 64);
+    if (name.length < 2) return { ok: false, error: "bad_workspace" };
 
-  if (workspaces.length === 0) return [];
-  if (Number.isInteger(configured) && workspaces.some((ws) => ws.id === configured)) return [configured];
-  return [workspaces[0].id];
+    const workspace = await prisma.workspace.create({
+      data: { nameRu: name, nameEn: name },
+    });
+    return { ok: true, workspace, created: true };
+  }
+
+  const id = parseInt(workspaceId, 10);
+  if (!Number.isInteger(id) || id <= 0) return { ok: false, error: "bad_workspace" };
+
+  const workspace = await prisma.workspace.findUnique({ where: { id } });
+  if (!workspace) return { ok: false, error: "bad_workspace" };
+
+  return { ok: true, workspace, created: false };
+}
+
+/**
+ * Finish a verified self-registration: assign the chosen workspace (existing
+ * or newly created) and create the account without an administrator decision.
+ */
+async function completeRegistration(requestId, { workspaceId = null, newWorkspaceName = null } = {}) {
+  const request = await prisma.registrationRequest.findUnique({ where: { id: requestId } });
+  if (!request || request.status !== "PENDING" || !request.verifiedAt) {
+    return { ok: false, error: "not_pending" };
+  }
+
+  const existing = await prisma.user.findUnique({ where: { username: request.username } });
+  if (existing) return { ok: false, error: "username_taken" };
+
+  const resolved = await resolveRegistrationWorkspace({ workspaceId, newWorkspaceName });
+  if (!resolved.ok) return resolved;
+
+  const created = await activateAccount(request, {
+    workspaceIds: [resolved.workspace.id],
+    notifyUser:   false,
+  });
+
+  if (resolved.created) {
+    await logAudit(created.user.id, "workspace", resolved.workspace.id, "CREATE", {
+      nameRu:  resolved.workspace.nameRu,
+      source:  "telegram_registration",
+    });
+  }
+
+  await notifyAdminsCreated(created.user, request, resolved.workspace);
+
+  return { ...created, workspace: resolved.workspace, workspaceCreated: resolved.created };
 }
 
 /** Create the account for a verified request; used by admin approval and auto-registration. */
@@ -448,8 +492,8 @@ module.exports = {
   cancelRequest,
   startRequest,
   confirmCode,
+  completeRegistration,
   approve,
   reject,
   generatePassword,
-  getRegistrationWorkspaceIds,
 };

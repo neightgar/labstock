@@ -575,6 +575,18 @@ input, textarea, select { font: inherit; }
 .btn-ghost { color: var(--text-muted); padding: 8px 12px; }
 .btn-ghost:hover { color: var(--text); background: var(--bg-subtle); }
 
+.btn-secondary {
+  background: var(--bg-surface);
+  color: var(--text-soft);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-1);
+}
+.btn-secondary:hover {
+  background: var(--bg-subtle);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
 .btn-sm { padding: 5px 12px; font-size: 0.78rem; }
 
 .btn-full { width: 100%; justify-content: center; }

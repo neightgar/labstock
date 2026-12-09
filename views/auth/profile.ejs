@@ -118,10 +118,12 @@
     <% } %>
   </div>
 
-  <% if (currentUser.telegramChatId) { %>
-    <hr style="border:none;border-top:1px solid var(--border-subtle);margin:16px 0">
+  <hr style="border:none;border-top:1px solid var(--border-subtle);margin:16px 0">
 
-    <form method="POST" action="/profile/telegram-notify" class="form-stack">
+  <form method="POST" action="/profile/telegram-notify" class="form-stack">
+    <% if (!currentUser.telegramChatId) { %>
+      <p class="field-hint" style="margin:0"><%= t('auth.profile.notifyNeedsLink') %></p>
+    <% } %>
       <label class="checkbox-label" style="font-weight:600">
         <input type="checkbox" name="notifyBot" value="1" <%= currentUser.notifyBot ? 'checked' : '' %>>
         <span><%= t('auth.profile.notifyBot') %></span>
@@ -162,8 +164,7 @@
       <div>
         <button type="submit" class="btn btn-secondary btn-sm"><%= t('btn.save') %></button>
       </div>
-    </form>
-  <% } %>
+  </form>
 </div>
 
 <!-- API Key -->

@@ -138,9 +138,9 @@ Before writing a file from scratch, check if an analog exists in `~/Projects/hom
 
 ## Self-Registration (Telegram)
 
-* Flow: `/join` in the bot → username → display name → work e-mail → 6-digit code by e-mail → account created automatically (role `user`, workspace from `REG_WORKSPACE_ID`, password e-mailed)
-* Models: `RegistrationRequest` (`src/services/registration.js`); statuses `EMAIL_PENDING` → `APPROVED` (auto after the code, `decidedBy = null`), `PENDING` only as a fallback when activation fails, `REJECTED` / `CANCELLED` for the legacy manual queue; rows are kept for rate limiting
-* `activateAccount()` is shared by `approve()` (manual, legacy queue) and `confirmCode()` (automatic); the configured workspace falls back to the first one, and admins get a `bot.reg.adminCreated` notification instead of an approval request
+* Flow: `/join` in the bot → username → display name → work e-mail → 6-digit code by e-mail → workspace choice (existing one from the list, or a new one the employee names) → account created automatically (role `user`, password e-mailed)
+* Models: `RegistrationRequest` (`src/services/registration.js`); statuses `EMAIL_PENDING` → `PENDING` (verified, waiting for the workspace choice) → `APPROVED` (auto, `decidedBy = null`), `REJECTED` / `CANCELLED` for the legacy manual queue; rows are kept for rate limiting
+* `confirmCode()` only verifies the code and returns `needsWorkspace`; `completeRegistration()` resolves the workspace (`resolveRegistrationWorkspace`: existing id or a newly created one, audited as `workspace CREATE`) and calls `activateAccount()`, which is shared with the legacy `approve()`. Admins get a `bot.reg.adminCreated` notification with the workspace name instead of an approval request
 * Spam protection: `REG_ENABLED` switch, `REG_EMAIL_DOMAINS` allowlist (comma-separated, empty = any domain), e-mail verification, one active request per chat, 3 codes/hour, 5 code attempts, 10-minute TTL, manual admin approval
 * SMTP settings (`SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`) live in the `settings` table and are edited in `/admin` → “Registration via Telegram”; the password is write-only (empty field keeps the stored value) and `POST /admin/registration/test` sends a test e-mail
 * `src/services/mailer.js` is the only module that talks to nodemailer; `sendMail` throws when SMTP is not configured, so registration is blocked until an admin sets it up

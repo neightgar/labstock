@@ -350,19 +350,6 @@ document.getElementById('wsEditModal').addEventListener('click', function(e) {
         <span class="field-hint"><%= t('admin.registration.domainsHint') %></span>
       </label>
 
-      <label class="field">
-        <span class="field-label"><%= t('admin.registration.workspace') %></span>
-        <select name="regWorkspaceId" class="form-input">
-          <option value=""><%= t('admin.registration.workspaceAuto') %></option>
-          <% workspaces.forEach(function(ws) { %>
-            <option value="<%= ws.id %>" <%= registration.workspaceId === ws.id ? 'selected' : '' %>>
-              <%= currentLang === 'en' ? (ws.nameEn || ws.nameRu) : ws.nameRu %>
-            </option>
-          <% }); %>
-        </select>
-        <span class="field-hint"><%= t('admin.registration.workspaceHint') %></span>
-      </label>
-
       <div class="form-row">
         <div class="form-group">
           <label class="form-label" for="smtpHost"><%= t('admin.registration.smtpHost') %></label>

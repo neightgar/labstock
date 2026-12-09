@@ -190,6 +190,8 @@ function regErrorKey(error) {
     code_invalid:      "bot.reg.codeInvalid",
     code_expired:      "bot.reg.codeExpired",
     too_many_attempts: "bot.reg.tooManyAttempts",
+    bad_workspace:     "bot.reg.badWorkspace",
+    not_pending:       "bot.reg.noRequest",
   }[error] || "bot.reg.error";
 }
 
@@ -202,6 +204,11 @@ async function handleJoinStart(chatId, message, lang) {
 
   const pending = await registration.getPendingForChat(chatId);
   if (pending && pending.status === "PENDING") {
+    // Verified, but the workspace was not chosen yet → resume that step
+    if (pending.verifiedAt && (await registration.isEnabled())) {
+      await startWorkspaceChoice(chatId, lang, pending);
+      return;
+    }
     await sendTelegramMessage(chatId, bt(lang, "bot.reg.awaitingAdmin"));
     return;
   }
@@ -222,6 +229,48 @@ async function handleJoinStart(chatId, message, lang) {
 
   userStates.set(String(chatId), { step: "join_username", lang });
   await sendTelegramMessage(chatId, bt(lang, "bot.reg.askUsername"));
+}
+
+/** Ask the registrant to pick a workspace or create a new one. */
+async function startWorkspaceChoice(chatId, lang, request) {
+  const workspaces = await prisma.workspace.findMany({
+    orderBy: { id: "asc" },
+    take: MAX_LIST_ITEMS,
+    select: { id: true, nameRu: true, nameEn: true },
+  });
+
+  userStates.set(String(chatId), {
+    step: "join_workspace",
+    lang,
+    requestId: request.id,
+    workspaces,
+    telegramUsername: request.telegramUsername,
+  });
+
+  const lines = [bt(lang, "bot.reg.askWorkspace")];
+  workspaces.forEach((workspace, index) => lines.push(`${index + 1}. ${wsName(workspace, lang)}`));
+  if (workspaces.length === 0) lines.push(bt(lang, "bot.reg.noWorkspacesYet"));
+  lines.push("", bt(lang, "bot.reg.askWorkspaceHint"));
+
+  await sendTelegramMessage(chatId, lines.join("\n"));
+}
+
+/** Create the account with the chosen workspace (existing or new). */
+async function finishWorkspaceChoice(chatId, lang, requestId, choice) {
+  const result = await registration.completeRegistration(requestId, choice);
+
+  if (!result.ok) {
+    await sendTelegramMessage(chatId, bt(lang, regErrorKey(result.error)));
+    if (result.error === "not_pending") userStates.delete(String(chatId));
+    return;
+  }
+
+  userStates.delete(String(chatId));
+  await sendTelegramMessage(chatId, bt(lang, "bot.reg.created", {
+    username:  result.user.username,
+    email:     result.request.email,
+    workspace: wsName(result.workspace, lang),
+  }));
 }
 
 async function handleJoinStep(chatId, text, state, message) {
@@ -301,11 +350,48 @@ async function handleJoinStep(chatId, text, state, message) {
       return true;
     }
 
+    // Self-registration: the employee chooses the workspace himself
+    if (result.needsWorkspace) {
+      await startWorkspaceChoice(chatId, lang, result.request);
+      return true;
+    }
+
     userStates.delete(String(chatId));
-    await sendTelegramMessage(chatId, bt(lang, result.autoApproved ? "bot.reg.created" : "bot.reg.submitted", {
+    await sendTelegramMessage(chatId, bt(lang, "bot.reg.submitted", {
       username: result.request.username,
       email:    result.request.email,
     }));
+    return true;
+  }
+
+  if (state.step === "join_workspace") {
+    const workspaces = state.workspaces || [];
+
+    if (/^(новое|новая|new|create|создать)$/i.test(value)) {
+      userStates.set(String(chatId), { ...state, step: "join_ws_name" });
+      await sendTelegramMessage(chatId, bt(lang, "bot.reg.askWorkspaceName"));
+      return true;
+    }
+
+    const index = parseInt(value, 10);
+    if (isNaN(index) || index < 1 || index > workspaces.length) {
+      await sendTelegramMessage(chatId, bt(lang, "bot.reg.badWorkspace"));
+      return true;
+    }
+
+    await finishWorkspaceChoice(chatId, lang, state.requestId, {
+      workspaceId: workspaces[index - 1].id,
+    });
+    return true;
+  }
+
+  if (state.step === "join_ws_name") {
+    if (value.length < 2 || value.length > 64) {
+      await sendTelegramMessage(chatId, bt(lang, "bot.reg.badWorkspaceName"));
+      return true;
+    }
+
+    await finishWorkspaceChoice(chatId, lang, state.requestId, { newWorkspaceName: value });
     return true;
   }
 

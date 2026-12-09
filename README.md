@@ -300,13 +300,12 @@ If `APP_URL` is configured, bot replies and daily digests contain direct links t
 
 ### Self-registration
 
-An employee sends `/join` to the bot, chooses a username, enters their name and a work e-mail, then confirms a 6-digit code sent to that address. **The confirmed code is enough** — the account is created immediately with the role “user” in the workspace selected in the admin panel, and the generated password is e-mailed. No administrator approval is required; the manual queue in `/admin` → “Registration requests” is kept only for requests created before this option was enabled.
+An employee sends `/join` to the bot, chooses a username, enters their name and a work e-mail, confirms a 6-digit code sent to that address, then **picks the workspace** they will work in — either an existing one from the list or a new one they name themselves (useful when a new lab group is registering and its workspace does not exist yet). **The confirmed code is enough**: the account is created immediately with the role “user” in that workspace and the generated password is e-mailed. No administrator approval is required; the manual queue in `/admin` → “Registration requests” is kept only for requests created before this option was enabled.
 
 Configure it in `/admin` → “Registration via Telegram”:
 
 - enable self-registration through the bot (without this switch `/join` does nothing);
 - allowed e-mail domains, comma-separated (e.g. `company.ru`) — this limits registration to company mailboxes; empty means any domain, but e-mail verification is still mandatory;
-- the workspace for new accounts (defaults to the first workspace);
 - SMTP server, port, SSL/TLS, user, password and From address (the password is write-only), plus a button that sends a test e-mail.
 
 Spam protection: verified e-mail, domain allowlist, one active request per Telegram chat, max 3 codes per hour, max 5 code attempts, a 10-minute code lifetime and mandatory manual approval.

@@ -62,7 +62,6 @@ async function loadAdminData() {
     registrations,
     regEnabled,
     regDomains,
-    regWorkspaceId,
     smtpHost,
     smtpPort,
     smtpSecure,
@@ -73,7 +72,6 @@ async function loadAdminData() {
     registrationSvc.listByStatus("PENDING"),
     getSetting("REG_ENABLED"),
     getSetting("REG_EMAIL_DOMAINS"),
-    getSetting("REG_WORKSPACE_ID"),
     getSetting("SMTP_HOST"),
     getSetting("SMTP_PORT"),
     getSetting("SMTP_SECURE"),
@@ -85,7 +83,6 @@ async function loadAdminData() {
   const registration = {
     enabled: regEnabled === "true",
     domains: regDomains || "",
-    workspaceId: parseInt(regWorkspaceId, 10) || null,
     smtp: {
       host:        smtpHost || "",
       port:        smtpPort || "",
@@ -449,13 +446,11 @@ router.post("/check-updates", async (req, res) => {
 router.post("/registration", async (req, res) => {
   const body    = req.body || {};
   const port    = parseInt(body.smtpPort, 10);
-  const wsId    = parseInt(body.regWorkspaceId, 10);
   const enabled = body.regEnabled === "1" || body.regEnabled === "true";
 
   try {
     await setSetting("REG_ENABLED", enabled ? "true" : "false");
     await setSetting("REG_EMAIL_DOMAINS", String(body.regDomains || "").trim() || null);
-    await setSetting("REG_WORKSPACE_ID", Number.isInteger(wsId) && wsId > 0 ? String(wsId) : null);
     await setSetting("SMTP_HOST",   String(body.smtpHost || "").trim() || null);
     await setSetting("SMTP_PORT",   Number.isInteger(port) && port > 0 ? String(port) : null);
     await setSetting("SMTP_SECURE", body.smtpSecure === "1" || body.smtpSecure === "true" ? "true" : "false");
@@ -470,9 +465,8 @@ router.post("/registration", async (req, res) => {
     invalidateSettingsCache();
     await logAudit(req.user.id, "settings", 0, "REGISTRATION_SETTINGS", {
       enabled,
-      domains:   String(body.regDomains || "").trim() || null,
-      workspace: Number.isInteger(wsId) && wsId > 0 ? wsId : null,
-      smtpHost:  String(body.smtpHost || "").trim() || null,
+      domains:  String(body.regDomains || "").trim() || null,
+      smtpHost: String(body.smtpHost || "").trim() || null,
     });
 
     res.redirect("/admin?success=registration_saved");

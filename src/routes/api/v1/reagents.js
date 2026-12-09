@@ -5,12 +5,12 @@
  *   description: Chemical reagents inventory
  */
 
-const express = require("express");
+const { createRouter } = require("../../../utils/router");
 const svc = require("../../../services/reagentService");
 const { logAudit } = require("../../../middleware/audit");
 const { ok, err, parseId } = require("./_helpers");
 
-const router = express.Router();
+const router = createRouter();
 
 // ── Validation ────────────────────────────────────────────
 

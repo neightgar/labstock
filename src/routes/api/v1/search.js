@@ -5,11 +5,11 @@
  *   description: Global full-text search across all entity types
  */
 
-const express = require("express");
+const { createRouter } = require("../../../utils/router");
 const { search } = require("../../../services/search");
 const { ok, err } = require("./_helpers");
 
-const router = express.Router();
+const router = createRouter();
 
 /**
  * @swagger

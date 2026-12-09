@@ -1,9 +1,9 @@
-const express = require("express");
+const { createRouter } = require("../utils/router");
 const bcrypt = require("bcrypt");
 const crypto = require("crypto");
 const prisma = require("../utils/prisma");
 
-const router = express.Router();
+const router = createRouter();
 const SALT_ROUNDS = process.env.NODE_ENV === "production" ? 12 : 10;
 
 // ── GET /login ────────────────────────────────────────────

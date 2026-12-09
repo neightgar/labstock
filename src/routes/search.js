@@ -1,8 +1,8 @@
-const express = require("express");
+const { createRouter } = require("../utils/router");
 const { search } = require("../services/search");
 const { t } = require("../i18n");
 
-const router = express.Router();
+const router = createRouter();
 
 // ── GET /search?q=... ─────────────────────────────────────
 // Returns JSON for AJAX or renders a page if Accept: text/html

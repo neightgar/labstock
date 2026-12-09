@@ -1,4 +1,4 @@
-const express = require("express");
+const { createRouter } = require("../utils/router");
 const path = require("path");
 const fs = require("fs");
 const prisma = require("../utils/prisma");
@@ -8,7 +8,7 @@ const { importReagents } = require("../services/importService");
 const { logAudit } = require("../middleware/audit");
 const { upload } = require("../utils/upload");
 
-const router = express.Router();
+const router = createRouter();
 
 // ── Helpers ───────────────────────────────────────────────
 

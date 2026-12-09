@@ -120,11 +120,23 @@ async function softDelete(id, user = null) {
   return prisma.consumable.update({ where: { id }, data: { deletedAt: new Date() } });
 }
 
-async function restore(id) {
+/**
+ * Load a record regardless of its deleted state, enforcing workspace access.
+ * Trash actions need this because findById() filters soft-deleted rows out.
+ */
+async function findAnyById(id, user = null) {
+  const item = await prisma.consumable.findUnique({ where: { id } });
+  assertAccess(item, user);
+  return item;
+}
+
+async function restore(id, user = null) {
+  await findAnyById(id, user);
   return prisma.consumable.update({ where: { id }, data: { deletedAt: null } });
 }
 
-async function forceDelete(id) {
+async function forceDelete(id, user = null) {
+  await findAnyById(id, user);
   return prisma.consumable.delete({ where: { id } });
 }
 
@@ -158,6 +170,6 @@ async function findAllRaw(filters = {}, user = null) {
 
 module.exports = {
   findMany, findById, create, update,
-  softDelete, restore, forceDelete,
+  softDelete, restore, forceDelete, findAnyById,
   findDeleted, findAllRaw,
 };

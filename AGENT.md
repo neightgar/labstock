@@ -21,16 +21,17 @@ Self-hosted on Synology NAS via Docker. Based on the architecture of home-apothe
 
 ## Tech Stack
 
-* Node.js (Express)
+* Node.js 22 LTS (Express 4) — Docker base image; locally Node.js 20+ is enough
 * SQLite (file-based, WAL mode)
 * Prisma ORM
 * EJS (server-rendered web UI)
-* TipTap (rich-text editor for protocols)
+* Quill (rich-text editor for protocols, loaded from CDN)
 * bcrypt + express-session (authentication)
 * multer (file uploads)
 * exceljs (XLSX/CSV export/import)
 * cookie-parser (for i18n language persistence)
 * node-cron (backups, notifications)
+* Origin/Referer CSRF check for state-changing browser requests
 
 ## Architecture Rules
 
@@ -39,6 +40,7 @@ Self-hosted on Synology NAS via Docker. Based on the architecture of home-apothe
 * No microservices
 * Web UI: EJS + vanilla JS, no frontend frameworks (React, Vue, etc.)
 * No TypeScript
+* Async route handlers are registered through `createRouter()` (`src/utils/router.js`) — Express 4 does not forward rejected promises, a bare `express.Router()` leaves failing requests hanging
 
 ## Database Rules
 
@@ -47,6 +49,7 @@ Self-hosted on Synology NAS via Docker. Based on the architecture of home-apothe
 * Use Prisma for all DB operations (no raw SQL except FTS5 and PRAGMA)
 * All main tables include `deleted_at` for soft delete — always filter with `WHERE deleted_at IS NULL`
 * All CUD operations must write to AuditLog
+* Backups are consistent snapshots via `better-sqlite3 .backup()` (never `fs.copyFile` of the main `.db` while `-wal` is in use); the DB path is resolved like Prisma does (`prisma/`-relative for relative `DATABASE_URL`)
 
 ## Reuse Rules (from home-apothecary)
 
@@ -99,20 +102,45 @@ Before writing a file from scratch, check if an analog exists in `~/Projects/hom
 * views/ split into layouts/, partials/, and per-entity folders (not one giant index.ejs)
 * public/js/ split into modules per feature (not one script.js)
 * src/jobs/ for all cron tasks
-* src/middleware/ for auth, i18n, audit
+* src/middleware/ for auth, i18n, audit, CSRF and view locals
+* src/utils/ for Prisma client, FTS5 setup, async router wrapper, uploads, unit conversion
+
+## Domain Notes (orders)
+
+* `OrderItem.status` is `ACTIVE` or `RECEIVED`; only active orders count as “to order” (dashboard, Telegram `/orders`, overdue notifications)
+* “Received” keeps the record in the database; “Delete” removes it permanently (with its attachments)
+* Pressing «Заказать» in a received order creates a new `ACTIVE` order instead of editing history
+* Invoice PDFs are stored in `/uploads` and linked through `Attachment` (`entityType = "order_item"`); the same file name is stored once and shared between orders — a file is unlinked only when no record references it
+
+## Updates
+
+* `src/services/updates.js` compares the GHCR image digest and the newest git tag with `package.json` version; results live in the `settings` table (`LATEST_IMAGE_DIGEST`, `LATEST_VERSION`, `LAST_UPDATE_CHECK`, `UPDATE_AVAILABLE`, `LAST_UPDATE_ERROR`)
+* `src/jobs/checkUpdates.js` runs the check on startup and by cron (`UPDATE_CHECK_INTERVAL`, default `0 6 * * *`)
+* Admins see the state in `/admin` (block “Updates”) and can force a check via `POST /admin/check-updates`
+* The app never updates the container itself — it has no Docker socket; updates are `docker compose pull && docker compose up -d`, Container Manager or Watchtower
+* Bump `version` in `package.json` when tagging a release (`vX.Y.Z`), otherwise the version check cannot compare correctly
 
 ## Error Handling
 
-* Centralized middleware for Express errors
-* No unhandled promise rejections
+* Centralized middleware for Express errors — honours `err.status`, renders 403/404/500 pages and returns JSON for `/api/*`
+* No unhandled promise rejections — async route handlers are wrapped by `createRouter()`
 * Frontend validates API responses before mutating state
 
 ## Docker Rules
 
 * Must run both locally without Docker and inside Docker without code changes
+* Base image is Node.js 22 LTS (`ARG NODE_VERSION` in the Dockerfile allows an override)
 * Data persists via volumes: /app/data, /app/uploads, /app/backups
 * No hardcoded secrets — use `.env` or Portainer env vars
 * Synology NAS paths: `/volume1/docker/labstock/`
+
+## Security Rules
+
+* Session cookies: httpOnly, SameSite (default `lax`), Secure via `SESSION_COOKIE_SECURE` (`auto` follows the proxy scheme)
+* CSRF: same-origin Origin/Referer check for POST/PUT/PATCH/DELETE (`src/middleware/csrf.js`); `/api/*` is exempt and relies on the API key
+* REST API: `X-API-Key` header (per-user key generated in `/profile`) or an active browser session
+* Workspace isolation lives in services (`wsWhere` / `assertAccess`) and applies to trash restore/force-delete too
+* Every CUD operation (inventory, orders, protocols, users, workspaces, reference tables) writes to AuditLog
 
 ## What NOT to Do
 
@@ -120,6 +148,7 @@ Before writing a file from scratch, check if an analog exists in `~/Projects/hom
 * Do not use PostgreSQL
 * Do not add frontend frameworks (React, Vue, etc.)
 * Do not use TypeScript
+* Do not register async handlers with a bare `express.Router()` — use `createRouter()`
 * Do not overengineer — if home-apothecary does it simply, keep it simple
 * Tests are not required at this stage
 
@@ -130,4 +159,5 @@ Before writing a file from scratch, check if an analog exists in `~/Projects/hom
 * Does not break existing functionality
 * UI strings are translated (both RU and EN)
 * Soft delete and audit log are implemented for all CRUD
+* Async handlers are registered via `createRouter()`, workspace access is checked in services
 * All files referenced in PROJECT_PLAN.md reuse map are checked before writing from scratch

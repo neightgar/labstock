@@ -1,7 +1,9 @@
-const express = require("express");
+const { createRouter } = require("../utils/router");
 const prisma = require("../utils/prisma");
+const { logAudit } = require("../middleware/audit");
+const { invalidateSuppliersCache } = require("../middleware/injectLocals");
 
-const router = express.Router();
+const router = createRouter();
 
 // ── GET /references ───────────────────────────────────────
 router.get("/", async (req, res) => {
@@ -24,6 +26,7 @@ router.post("/api/locations", async (req, res) => {
   if (!nameRu || !nameEn) return res.status(400).json({ error: "nameRu and nameEn required" });
 
   const location = await prisma.location.create({ data: { nameRu, nameEn } });
+  await logAudit(req.user.id, "location", location.id, "CREATE", { nameRu, nameEn });
   res.json(location);
 });
 
@@ -33,6 +36,7 @@ router.put("/api/locations/:id", async (req, res) => {
   if (!nameRu || !nameEn) return res.status(400).json({ error: "nameRu and nameEn required" });
 
   const location = await prisma.location.update({ where: { id }, data: { nameRu, nameEn } });
+  await logAudit(req.user.id, "location", id, "UPDATE", { nameRu, nameEn });
   res.json(location);
 });
 
@@ -44,7 +48,9 @@ router.delete("/api/locations/:id", async (req, res) => {
     return res.status(409).json({ error: res.locals.t("references.inUse") });
   }
 
+  const existing = await prisma.location.findUnique({ where: { id } });
   await prisma.location.delete({ where: { id } });
+  await logAudit(req.user.id, "location", id, "DELETE", existing ? { nameRu: existing.nameRu } : null);
   res.json({ ok: true });
 });
 
@@ -66,6 +72,7 @@ router.post("/api/manufacturers", async (req, res) => {
   if (!name) return res.status(400).json({ error: "name required" });
 
   const manufacturer = await prisma.manufacturer.create({ data: { name } });
+  await logAudit(req.user.id, "manufacturer", manufacturer.id, "CREATE", { name });
   res.json(manufacturer);
 });
 
@@ -75,6 +82,7 @@ router.put("/api/manufacturers/:id", async (req, res) => {
   if (!name) return res.status(400).json({ error: "name required" });
 
   const manufacturer = await prisma.manufacturer.update({ where: { id }, data: { name } });
+  await logAudit(req.user.id, "manufacturer", id, "UPDATE", { name });
   res.json(manufacturer);
 });
 
@@ -86,7 +94,9 @@ router.delete("/api/manufacturers/:id", async (req, res) => {
     return res.status(409).json({ error: res.locals.t("references.inUse") });
   }
 
+  const existing = await prisma.manufacturer.findUnique({ where: { id } });
   await prisma.manufacturer.delete({ where: { id } });
+  await logAudit(req.user.id, "manufacturer", id, "DELETE", existing ? { name: existing.name } : null);
   res.json({ ok: true });
 });
 
@@ -108,6 +118,8 @@ router.post("/api/suppliers", async (req, res) => {
   if (!name) return res.status(400).json({ error: "name required" });
 
   const supplier = await prisma.supplier.create({ data: { name } });
+  invalidateSuppliersCache();
+  await logAudit(req.user.id, "supplier", supplier.id, "CREATE", { name });
   res.json(supplier);
 });
 
@@ -117,6 +129,8 @@ router.put("/api/suppliers/:id", async (req, res) => {
   if (!name) return res.status(400).json({ error: "name required" });
 
   const supplier = await prisma.supplier.update({ where: { id }, data: { name } });
+  invalidateSuppliersCache();
+  await logAudit(req.user.id, "supplier", id, "UPDATE", { name });
   res.json(supplier);
 });
 
@@ -128,7 +142,10 @@ router.delete("/api/suppliers/:id", async (req, res) => {
     return res.status(409).json({ error: res.locals.t("references.inUse") });
   }
 
+  const existing = await prisma.supplier.findUnique({ where: { id } });
   await prisma.supplier.delete({ where: { id } });
+  invalidateSuppliersCache();
+  await logAudit(req.user.id, "supplier", id, "DELETE", existing ? { name: existing.name } : null);
   res.json({ ok: true });
 });
 
@@ -152,6 +169,7 @@ router.post("/api/item-types", async (req, res) => {
   }
 
   const itemType = await prisma.itemType.create({ data: { nameRu, nameEn, category } });
+  await logAudit(req.user.id, "item_type", itemType.id, "CREATE", { nameRu, nameEn, category });
   res.json(itemType);
 });
 
@@ -163,6 +181,7 @@ router.put("/api/item-types/:id", async (req, res) => {
   }
 
   const itemType = await prisma.itemType.update({ where: { id }, data: { nameRu, nameEn, category } });
+  await logAudit(req.user.id, "item_type", id, "UPDATE", { nameRu, nameEn, category });
   res.json(itemType);
 });
 
@@ -174,7 +193,9 @@ router.delete("/api/item-types/:id", async (req, res) => {
     return res.status(409).json({ error: res.locals.t("references.inUse") });
   }
 
+  const existing = await prisma.itemType.findUnique({ where: { id } });
   await prisma.itemType.delete({ where: { id } });
+  await logAudit(req.user.id, "item_type", id, "DELETE", existing ? { nameRu: existing.nameRu } : null);
   res.json({ ok: true });
 });
 

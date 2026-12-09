@@ -1,5 +1,8 @@
+# Node.js LTS base image. Override with --build-arg NODE_VERSION=18 if needed.
+ARG NODE_VERSION=22
+
 # Stage 1: Install dependencies (needs build tools for native modules)
-FROM node:18-alpine AS deps
+FROM node:${NODE_VERSION}-alpine AS deps
 WORKDIR /app
 RUN apk add --no-cache python3 make g++
 COPY package.json package-lock.json ./
@@ -11,7 +14,7 @@ COPY prisma ./prisma
 RUN npx prisma generate
 
 # Stage 3: Final minimal image
-FROM node:18-alpine
+FROM node:${NODE_VERSION}-alpine
 WORKDIR /app
 RUN apk add --no-cache su-exec
 

@@ -1,7 +1,7 @@
-const express = require("express");
+const { createRouter } = require("../utils/router");
 const prisma = require("../utils/prisma");
 
-const router = express.Router();
+const router = createRouter();
 
 const EXPIRY_SOON_DAYS = 30;
 
@@ -15,7 +15,8 @@ router.get("/", async (req, res, next) => {
 
     const user = req.user;
     const wsId = user?.activeWorkspaceId ?? null;
-    const wsFilter = (wsId !== null) ? `AND workspace_id = ${wsId}` : "";
+    // Parameterised workspace filter — the id is never interpolated into SQL
+    const wsFilter = (wsId !== null) ? "AND workspace_id = ?" : "";
     const wsCountWhere = (wsId !== null)
       ? { deletedAt: null, workspaceId: wsId }
       : { deletedAt: null };
@@ -27,7 +28,7 @@ router.get("/", async (req, res, next) => {
         prisma.reagent.count({ where: wsCountWhere }),
         prisma.consumable.count({ where: wsCountWhere }),
         prisma.equipment.count({ where: { deletedAt: null, ...wsOrderWhere } }),
-        prisma.orderItem.count({ where: wsOrderWhere }),
+        prisma.orderItem.count({ where: { ...wsOrderWhere, status: "ACTIVE" } }),
         prisma.protocol.count({ where: wsCountWhere }),
       ]);
 
@@ -42,7 +43,7 @@ router.get("/", async (req, res, next) => {
       WHERE deleted_at IS NULL AND min_quantity IS NOT NULL AND quantity <= min_quantity ${wsFilter}
       ORDER BY name_ru
       LIMIT 50
-    `);
+    `, ...(wsId !== null ? [wsId, wsId] : []));
 
     // ── Expired items (expiryDate < today) ──────────────
     const expiredItems = await prisma.$queryRawUnsafe(`
@@ -55,7 +56,7 @@ router.get("/", async (req, res, next) => {
       WHERE deleted_at IS NULL AND expiry_date IS NOT NULL AND expiry_date < ? ${wsFilter}
       ORDER BY expiry_date
       LIMIT 50
-    `, nowIso, nowIso);
+    `, ...(wsId !== null ? [nowIso, wsId, nowIso, wsId] : [nowIso, nowIso]));
 
     // ── Expiring soon (today <= expiryDate <= +30 days) ─
     const expiringSoonItems = await prisma.$queryRawUnsafe(`
@@ -70,7 +71,9 @@ router.get("/", async (req, res, next) => {
         AND expiry_date >= ? AND expiry_date <= ? ${wsFilter}
       ORDER BY expiry_date
       LIMIT 50
-    `, nowIso, soonIso, nowIso, soonIso);
+    `, ...(wsId !== null
+      ? [nowIso, soonIso, wsId, nowIso, soonIso, wsId]
+      : [nowIso, soonIso, nowIso, soonIso]));
 
     // Workspace map for admin "all data" view
     const allWorkspaces = await prisma.workspace.findMany({ orderBy: { id: "asc" } });

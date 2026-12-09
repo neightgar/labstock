@@ -1,16 +1,17 @@
-const express = require("express");
+const { createRouter } = require("../utils/router");
 const bcrypt  = require("bcrypt");
 const prisma  = require("../utils/prisma");
 const { requireAdmin } = require("../middleware/auth");
 const { logAudit }     = require("../middleware/audit");
 const { getSetting, setSetting, invalidateSettingsCache } = require("../services/settings");
+const updates = require("../services/updates");
 const {
   startTelegramBotPolling,
   stopTelegramBotPolling,
   isBotPolling,
 } = require("../services/telegramBot");
 
-const router = express.Router();
+const router = createRouter();
 const SALT_ROUNDS = process.env.NODE_ENV === "production" ? 12 : 10;
 
 // All /admin routes require admin role
@@ -19,7 +20,7 @@ router.use(requireAdmin);
 // ── Helpers ───────────────────────────────────────────────
 
 async function loadAdminData() {
-  const [users, workspaces, botToken, botActive] = await Promise.all([
+  const [users, workspaces, botToken, botActive, updateStatus] = await Promise.all([
     prisma.user.findMany({ orderBy: { id: "asc" } }),
     prisma.workspace.findMany({
       orderBy: { id: "asc" },
@@ -38,8 +39,9 @@ async function loadAdminData() {
     }),
     getSetting("BOT_TOKEN"),
     getSetting("BOT_ACTIVE"),
+    updates.getStatus(),
   ]);
-  return { users, workspaces, botToken, botActive };
+  return { users, workspaces, botToken, botActive, updateStatus };
 }
 
 async function loadUserFormRefs() {
@@ -60,7 +62,7 @@ async function syncUserWorkspaces(userId, workspaceIds) {
 
 // ── GET /admin ────────────────────────────────────────────
 router.get("/", async (req, res) => {
-  const { users, workspaces, botToken, botActive } = await loadAdminData();
+  const { users, workspaces, botToken, botActive, updateStatus } = await loadAdminData();
 
   res.render("admin/index", {
     users,
@@ -68,6 +70,7 @@ router.get("/", async (req, res) => {
     botToken:  botToken  || "",
     botActive: botActive === "true",
     botRunning: isBotPolling(),
+    update:    updateStatus,
     success: req.query.success || null,
     error:   req.query.error   || null,
   });
@@ -189,7 +192,14 @@ router.post("/users/:id/delete", async (req, res) => {
   const target = await prisma.user.findUnique({ where: { id } });
   if (!target) return res.redirect("/admin");
 
-  await prisma.user.delete({ where: { id } });
+  try {
+    await prisma.user.delete({ where: { id } });
+  } catch (err) {
+    // Users referenced by inventory rows / audit logs cannot be hard-deleted
+    console.error("[admin] user delete failed:", err.message);
+    return res.redirect("/admin?error=user_in_use");
+  }
+
   await logAudit(req.user.id, "user", id, "DELETE", { username: target.username });
 
   res.redirect("/admin?success=deleted");
@@ -277,6 +287,23 @@ router.post("/bot", async (req, res) => {
   } catch (err) {
     console.error("[admin] bot settings save failed:", err);
     res.redirect("/admin?error=bot_save_failed");
+  }
+});
+
+// ── POST /admin/check-updates ────────────────────────────
+
+router.post("/check-updates", async (req, res) => {
+  try {
+    const result = await updates.check();
+    await logAudit(req.user.id, "settings", 0, "CHECK_UPDATES", {
+      available: result.updateAvailable,
+      version:   result.version,
+      digest:    result.digest,
+    });
+    res.redirect("/admin?success=" + (result.updateAvailable ? "update_available" : "update_checked"));
+  } catch (err) {
+    console.error("[admin] update check failed:", err);
+    res.redirect("/admin?error=update_check_failed");
   }
 });
 

@@ -1,10 +1,10 @@
-const express = require("express");
+const { createRouter } = require("../../../utils/router");
 const swaggerUi = require("swagger-ui-express");
 const swaggerJsdoc = require("swagger-jsdoc");
 const path = require("path");
 const { apiAuth } = require("../../../middleware/apiAuth");
 
-const router = express.Router();
+const router = createRouter();
 
 // ── Swagger / OpenAPI ─────────────────────────────────────
 

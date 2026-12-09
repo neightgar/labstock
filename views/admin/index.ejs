@@ -16,6 +16,8 @@
     ws_created:     'admin.success.wsCreated',
     ws_updated:     'admin.success.wsUpdated',
     ws_deleted:     'admin.success.wsDeleted',
+    update_checked: 'admin.success.updateChecked',
+    update_available: 'admin.success.updateAvailable',
   }[success]; %>
   <div class="status-banner" style="margin-bottom:20px"><%= t(msgKey || 'feedback.saved') %></div>
 <% } %>
@@ -26,6 +28,8 @@
     ws_name_required:  'admin.error.wsNameRequired',
     ws_default_delete: 'admin.error.wsDefaultDelete',
     ws_not_empty:      'admin.error.wsNotEmpty',
+    user_in_use:       'admin.error.userInUse',
+    update_check_failed: 'admin.error.updateCheckFailed',
   }[error]; %>
   <div class="status-banner is-error" style="margin-bottom:20px"><%= t(errKey || 'feedback.error') %></div>
 <% } %>
@@ -236,6 +240,84 @@ document.getElementById('wsEditModal').addEventListener('click', function(e) {
         </span>
       </div>
     </form>
+  </div>
+</div>
+
+<!-- ═══ Updates ══════════════════════════════════════════ -->
+<div style="margin-bottom:32px">
+  <div class="settings-card" style="max-width:640px">
+    <div class="settings-card-icon">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+    </div>
+    <h2 class="settings-card-title"><%= t('admin.updates.title') %></h2>
+
+    <div style="display:flex;flex-direction:column;gap:6px;font-size:0.84rem;margin:14px 0">
+      <div style="display:flex;justify-content:space-between;gap:12px">
+        <span style="color:var(--text-muted)"><%= t('admin.updates.status') %></span>
+        <span>
+          <% if (update.updateAvailable) { %>
+            <span class="status-badge status-repair"><%= t('admin.updates.available') %></span>
+          <% } else if (update.checkedAt) { %>
+            <span class="status-badge status-working"><%= t('admin.updates.upToDate') %></span>
+          <% } else { %>
+            <span class="status-badge status-decommissioned"><%= t('admin.updates.notChecked') %></span>
+          <% } %>
+        </span>
+      </div>
+      <div style="display:flex;justify-content:space-between;gap:12px">
+        <span style="color:var(--text-muted)"><%= t('admin.updates.currentVersion') %></span>
+        <span class="cell-mono"><%= update.currentVersion %></span>
+      </div>
+      <% if (update.version) { %>
+      <div style="display:flex;justify-content:space-between;gap:12px">
+        <span style="color:var(--text-muted)"><%= t('admin.updates.latestVersion') %></span>
+        <span class="cell-mono">v<%= update.version %></span>
+      </div>
+      <% } %>
+      <div style="display:flex;justify-content:space-between;gap:12px">
+        <span style="color:var(--text-muted)"><%= t('admin.updates.image') %></span>
+        <span class="cell-mono" style="text-align:right"><%= update.image %>:<%= update.tag %></span>
+      </div>
+      <% if (update.digest) { %>
+      <div style="display:flex;justify-content:space-between;gap:12px">
+        <span style="color:var(--text-muted)"><%= t('admin.updates.digest') %></span>
+        <span class="cell-mono" title="<%= update.digest %>"><%= update.digest.slice(0, 19) %>…</span>
+      </div>
+      <% } %>
+      <div style="display:flex;justify-content:space-between;gap:12px">
+        <span style="color:var(--text-muted)"><%= t('admin.updates.lastCheck') %></span>
+        <span class="cell-mono">
+          <%= update.checkedAt
+                ? new Date(update.checkedAt).toLocaleString(currentLang === 'ru' ? 'ru-RU' : 'en-GB')
+                : t('admin.updates.never') %>
+        </span>
+      </div>
+    </div>
+
+    <% if (update.error) { %>
+      <div class="alert-banner is-warning" style="margin-bottom:14px">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+        <span><%= update.error %></span>
+      </div>
+    <% } %>
+
+    <div class="alert-banner" style="margin-bottom:16px;align-items:flex-start">
+      <div>
+        <%= t('admin.updates.howTo') %><br>
+        <code style="font-family:var(--font-mono);font-size:0.8rem">docker compose pull &amp;&amp; docker compose up -d</code><br>
+        <span class="field-hint"><%= t('admin.updates.howToHint') %></span>
+      </div>
+    </div>
+
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+      <form method="POST" action="/admin/check-updates" style="margin:0">
+        <button type="submit" class="btn btn-primary btn-sm"><%= t('admin.updates.checkNow') %></button>
+      </form>
+      <a class="btn btn-ghost btn-sm" target="_blank" rel="noopener"
+         href="https://github.com/<%= update.repository %>/pkgs/container/labstock">
+        <%= t('admin.updates.ghcr') %>
+      </a>
+    </div>
   </div>
 </div>
 

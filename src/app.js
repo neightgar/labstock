@@ -10,6 +10,7 @@ const SqliteStore = require("better-sqlite3-session-store")(session);
 const { i18nMiddleware } = require("./i18n");
 const { requireAuth } = require("./middleware/auth");
 const { injectLocals } = require("./middleware/injectLocals");
+const { csrfProtection } = require("./middleware/csrf");
 
 const app = express();
 
@@ -31,13 +32,14 @@ app.set("trust proxy", envBool("TRUST_PROXY", process.env.NODE_ENV === "producti
 // ── Session store (separate SQLite file) ─────────────────
 // Use a stable path that works both locally and in Docker.
 // In Docker, DATABASE_URL is absolute (file:/app/data/labstock.db) → use its dir.
-// In dev, store sessions next to the Prisma-managed DB (prisma/data/).
-const _dbUrl = process.env.DATABASE_URL || "file:./prisma/data/labstock.db";
+// In dev, relative URLs are resolved from prisma/ (same rule Prisma applies),
+// so sessions land next to the main database file.
+const _dbUrl = process.env.DATABASE_URL || "file:./data/labstock.db";
 const _dbPath = _dbUrl.replace(/^file:/, "");
 const _configuredSessionDbPath = process.env.SESSION_DB_PATH;
 const SESSION_DB_DIR = path.isAbsolute(_dbPath)
   ? path.dirname(_dbPath)
-  : path.join(__dirname, "..", "prisma", "data");
+  : path.join(__dirname, "..", "prisma", path.dirname(_dbPath));
 const SESSION_DB_PATH = _configuredSessionDbPath || path.join(SESSION_DB_DIR, "sessions.db");
 fs.mkdirSync(SESSION_DB_DIR, { recursive: true });
 if (_configuredSessionDbPath) {
@@ -77,6 +79,9 @@ app.set("views", path.join(__dirname, "..", "views"));
 
 // ── i18n ─────────────────────────────────────────────────
 app.use(i18nMiddleware);
+
+// ── CSRF protection (Origin/Referer check) ───────────────
+app.use(csrfProtection);
 
 // ── Health check (public) ────────────────────────────────
 app.get("/health", (req, res) => {
@@ -120,13 +125,27 @@ app.use((err, req, res, next) => {
   if (err instanceof SyntaxError && err.status === 400 && "body" in err) {
     return res.status(400).json({ error: "Invalid JSON body" });
   }
-  console.error("[error]", err.message);
+
+  // Honour explicit HTTP statuses raised by services (e.g. 403 access denied)
+  const status = Number.isInteger(err.status) && err.status >= 400 && err.status < 600
+    ? err.status
+    : 500;
+
+  console.error(`[error] ${status}`, err.message);
   console.error(err.stack);
 
   if (req.path.startsWith("/api/")) {
-    return res.status(500).json({ error: "Internal server error" });
+    return res.status(status).json({
+      error: status === 500 ? "Internal server error" : err.message,
+    });
   }
-  res.status(500).render("error", { code: 500, message: res.locals.t("error.500") });
+
+  const key = `error.${status}`;
+  const translated = res.locals.t(key);
+  res.status(status).render("error", {
+    code: status,
+    message: translated === key ? res.locals.t("error.500") : translated,
+  });
 });
 
 module.exports = app;

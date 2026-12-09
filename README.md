@@ -12,16 +12,16 @@
 
 - **Reagents, consumables, equipment** — full inventory management with filters, pagination, and XLSX import/export
 - **Soft delete & trash bin** — records are never permanently lost unless you choose
-- **Protocols (SOP)** — rich-text editor (TipTap) with version history
-- **Order list** — track items to reorder, export to Excel in one click
+- **Protocols (SOP)** — rich-text editor (Quill) with version history
+- **Order list** — active/received statuses, invoice number with shared PDF attachments, search and Excel export
 - **Workspaces** — isolate data between lab groups; admin sees all, users see their workspace
 - **Roles** — administrator and regular user
 - **Full-text search** — global FTS5 search across all entity types
 - **QR codes** — generate and download QR codes for equipment cards
 - **Telegram Bot** — `/low`, `/expiring`, `/search`, `/orders`, daily push notifications
-- **REST API** — full CRUD API with Swagger UI at `/api/docs`
+- **REST API** — full CRUD API with Swagger UI at `/api/v1/docs`
 - **Bilingual UI** — Russian and English, switchable per user
-- **Auto-backup** — scheduled SQLite backup via node-cron
+- **Auto-backup** — daily WAL-safe SQLite snapshots with change detection and 7-day rotation
 
 ---
 
@@ -29,16 +29,37 @@
 
 | Layer | Technology |
 |-------|-----------|
-| Runtime | Node.js 18+ |
+| Runtime | Node.js 20+ (Docker image: Node.js 22) |
 | Web framework | Express |
 | Database | SQLite (WAL mode) |
 | ORM | Prisma |
 | Templates | EJS |
-| Rich-text editor | TipTap |
+| Rich-text editor | Quill |
 | Auth | bcrypt + express-session |
 | Excel | exceljs |
 | Scheduling | node-cron |
 | Containerisation | Docker (multi-arch: amd64 / arm64) |
+
+---
+
+## Project Structure
+
+```
+src/
+├── app.js            Express app: middleware chain, routes, error handler
+├── server.js         bootstrap: cron jobs, FTS5, Telegram bot, graceful shutdown
+├── i18n.js           cookie-based RU/EN translations
+├── jobs/             backup, inventory notifications, update check
+├── middleware/       session auth, API-key auth, audit log, view locals, CSRF
+├── routes/           page routes + REST API v1
+├── services/         business logic (CRUD, search, import/export, Telegram)
+├── utils/            Prisma client, FTS5 setup, router wrapper, uploads
+└── locales/          ru.json / en.json
+
+views/                EJS layouts, partials and per-entity pages
+public/               CSS, client-side JS, images
+prisma/               schema.prisma + SQL migrations
+```
 
 ---
 
@@ -143,7 +164,7 @@ docker compose pull && docker compose up -d
 
 ### Option B — Manual Installation
 
-**Requirements:** Node.js 20+, Git
+**Requirements:** Node.js 20+ (the Docker image is built on Node.js 22), Git
 
 ```bash
 # 1. Clone the repository
@@ -152,6 +173,9 @@ cd labstock
 
 # 2. Install dependencies
 npm install
+
+# If you switched Node.js major version, rebuild native modules once:
+# npm rebuild better-sqlite3
 
 # 3. Configure environment
 cp .env.example .env
@@ -188,9 +212,32 @@ All configuration is done via environment variables (`.env`):
 | `SESSION_COOKIE_SECURE` | Use secure cookies: `false` for direct HTTP, `auto`/`true` behind HTTPS reverse proxy | `false` |
 | `SESSION_COOKIE_SAMESITE` | Session SameSite policy | `lax` |
 | `TRUST_PROXY` | Trust reverse proxy headers | `true` |
+| `SESSION_DB_PATH` | Session store file (optional, defaults next to the database) | `/app/data/sessions.db` |
+| `CSRF_PROTECT` | Origin/Referer check for state-changing form posts; `false` disables it | `true` |
+| `DOCKER_IMAGE` / `DOCKER_TAG` | Image watched by the daily update check | `ghcr.io/neightgar/labstock` / `latest` |
+| `UPDATE_CHECK_INTERVAL` | Cron expression for the update check | `0 6 * * *` |
 | `PUID` / `PGID` | UID/GID used for mounted file ownership | `1000` |
 
 > **Telegram Bot** is configured through the admin panel at `/admin` — no `.env` variables needed.
+
+---
+
+## Backups
+
+- A consistent snapshot is written to `BACKUP_DIR` every day at 02:00 (server time) through SQLite's online backup API, so data still living in the `-wal` file is included.
+- Snapshots are named `labstock-YYYY-MM-DD.db`; a new file is created only when the database content actually changed.
+- Only the 7 most recent backups are kept, older ones are rotated automatically.
+- Restore: stop the container, copy the required `labstock-*.db` over `data/labstock.db`, delete `labstock.db-wal` and `labstock.db-shm`, then start the container again.
+
+---
+
+## Updates
+
+- Once a day (`UPDATE_CHECK_INTERVAL`, default `0 6 * * *`) and once on startup the app compares the published image digest in GHCR with the last known one and looks for a newer release tag of the repository.
+- The result is visible in **/admin → Updates**: current application version, `image:tag`, latest release, image digest, last check time and a **Check now** button. Changes are also written to the container log.
+- To apply an update: `docker compose pull && docker compose up -d` (or Container Manager → project → Update). Watchtower can be enabled by uncommenting the block in `docker-compose.yml`.
+- The container does not update itself: it runs as an unprivileged user without access to the Docker socket.
+- Version comparison uses `version` from `package.json` against git tags like `v1.2.0`, so bump the version when you tag a release.
 
 ---
 
@@ -205,7 +252,7 @@ All configuration is done via environment variables (`.env`):
 
 ## REST API
 
-- **Swagger UI:** `http://your-host/api/docs`
+- **Swagger UI:** `http://your-host/api/v1/docs` (`/api/docs` redirects there)
 - **Authentication:** `X-API-Key` request header
 - **API Key:** generate in your profile at `/profile`
 

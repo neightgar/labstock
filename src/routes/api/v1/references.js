@@ -5,14 +5,14 @@
  *   description: Lookup tables — locations, manufacturers, suppliers, item types
  */
 
-const express = require("express");
+const { createRouter } = require("../../../utils/router");
 const prisma = require("../../../utils/prisma");
 const { logAudit } = require("../../../middleware/audit");
 const { ok, err, parseId } = require("./_helpers");
 
 // ── Locations ─────────────────────────────────────────────
 
-const locationsRouter = express.Router();
+const locationsRouter = createRouter();
 
 /**
  * @swagger
@@ -120,7 +120,7 @@ locationsRouter.delete("/:id", async (req, res, next) => {
 
 // ── Manufacturers ─────────────────────────────────────────
 
-const manufacturersRouter = express.Router();
+const manufacturersRouter = createRouter();
 
 /**
  * @swagger
@@ -223,7 +223,7 @@ manufacturersRouter.delete("/:id", async (req, res, next) => {
 
 // ── Item Types ────────────────────────────────────────────
 
-const itemTypesRouter = express.Router();
+const itemTypesRouter = createRouter();
 
 /**
  * @swagger
@@ -338,7 +338,7 @@ itemTypesRouter.delete("/:id", async (req, res, next) => {
 
 // ── Suppliers ─────────────────────────────────────────────
 
-const suppliersRouter = express.Router();
+const suppliersRouter = createRouter();
 
 /**
  * @swagger

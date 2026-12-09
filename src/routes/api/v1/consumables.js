@@ -5,12 +5,12 @@
  *   description: Consumables and glassware inventory
  */
 
-const express = require("express");
+const { createRouter } = require("../../../utils/router");
 const svc = require("../../../services/consumableService");
 const { logAudit } = require("../../../middleware/audit");
 const { ok, err, parseId } = require("./_helpers");
 
-const router = express.Router();
+const router = createRouter();
 
 function buildPayload(body, { partial = false } = {}) {
   if (!body || typeof body !== "object" || Array.isArray(body))

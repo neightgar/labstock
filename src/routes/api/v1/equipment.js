@@ -5,12 +5,12 @@
  *   description: Lab equipment inventory
  */
 
-const express = require("express");
+const { createRouter } = require("../../../utils/router");
 const svc = require("../../../services/equipmentService");
 const { logAudit } = require("../../../middleware/audit");
 const { ok, err, parseId } = require("./_helpers");
 
-const router = express.Router();
+const router = createRouter();
 
 function buildPayload(body, { partial = false } = {}) {
   if (!body || typeof body !== "object" || Array.isArray(body))

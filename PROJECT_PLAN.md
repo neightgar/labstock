@@ -29,7 +29,7 @@
 | ORM | Prisma | да |
 | БД | SQLite (WAL mode) | да (добавлен WAL) |
 | Шаблоны | EJS (server-rendered) | да |
-| Rich-text | TipTap (для протоколов) | новое |
+| Rich-text | Quill (для протоколов) | новое |
 | Аутентификация | bcrypt + express-session | новое |
 | Файлы | multer | новое |
 | Экспорт | exceljs (XLSX/CSV) | новое |
@@ -540,7 +540,7 @@ model AuditLog {
 
 - [ ] Вкладка «Протоколы» в навигации
 - [ ] Список протоколов с фильтрацией по категориям
-- [ ] TipTap rich-text редактор (content_ru / content_en)
+- [ ] Quill rich-text редактор (content_ru / content_en)
 - [ ] Блок «Необходимые материалы» — выбор из реактивов/расходников/оборудования
 - [ ] Индикатор наличия: зелёный (есть) / красный (нет/мало)
 - [ ] Версионирование: при сохранении → snapshot в ProtocolVersion

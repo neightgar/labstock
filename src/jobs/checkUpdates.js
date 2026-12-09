@@ -1,70 +1,38 @@
 const cron = require("node-cron");
-const https = require("https");
+const updates = require("../services/updates");
 
-const IMAGE_NAME = process.env.DOCKER_IMAGE || "ghcr.io/neightgar/labstock";
-const TAG = process.env.DOCKER_TAG || "latest";
 const CHECK_INTERVAL = process.env.UPDATE_CHECK_INTERVAL || "0 6 * * *"; // daily at 06:00
 
-function getManifestDigest() {
-  return new Promise((resolve, reject) => {
-    const options = {
-      hostname: "ghcr.io",
-      path: `/v2/${IMAGE_NAME}/manifests/${TAG}`,
-      method: "GET",
-      headers: {
-        Accept: "application/vnd.docker.distribution.manifest.v2+json",
-      },
-    };
-
-    const req = https.request(options, (res) => {
-      const digest = res.headers["docker-content-digest"];
-      if (digest) {
-        resolve(digest);
-      } else {
-        reject(new Error("No digest header"));
-      }
-    });
-
-    req.on("error", reject);
-    req.setTimeout(10000, () => {
-      req.destroy();
-      reject(new Error("Request timeout"));
-    });
-    req.end();
-  });
-}
-
-let lastKnownDigest = null;
-
+/** Run a check and write a human-readable summary to the container log. */
 async function checkForUpdates() {
-  try {
-    const currentDigest = await getManifestDigest();
+  const result = await updates.check();
 
-    if (!lastKnownDigest) {
-      lastKnownDigest = currentDigest;
-      console.log(`[updates] Initial digest recorded: ${currentDigest.slice(0, 19)}...`);
-      return;
+  if (result.updateAvailable) {
+    const parts = [];
+    if (result.imageUpdate) {
+      parts.push(`image digest changed (${result.image}:${result.tag})`);
     }
-
-    if (currentDigest !== lastKnownDigest) {
-      console.log(`[updates] New image available! Current: ${lastKnownDigest.slice(0, 19)}... → New: ${currentDigest.slice(0, 19)}...`);
-      console.log("[updates] Update via Container Manager or: docker compose pull && docker compose up -d");
-      lastKnownDigest = currentDigest;
-    } else {
-      console.log("[updates] Image is up to date");
+    if (result.versionUpdate) {
+      parts.push(`new release ${result.version} (running ${result.currentVersion})`);
     }
-  } catch (err) {
-    console.error("[updates] Failed to check for updates:", err.message);
+    console.log(`[updates] Update available: ${parts.join(", ")}`);
+    console.log("[updates] Update via Container Manager, Watchtower, or: docker compose pull && docker compose up -d");
+  } else if (result.error) {
+    console.error("[updates] Check incomplete:", result.error);
+  } else {
+    console.log(`[updates] Up to date (version ${result.currentVersion})`);
   }
+
+  return result;
 }
 
 function startUpdateCheckJob() {
-  // Run initial check on startup
-  checkForUpdates();
+  // Initial check on startup (non-blocking)
+  checkForUpdates().catch((err) => console.error("[updates] Initial check failed:", err.message));
 
-  // Schedule periodic checks
+  // Scheduled checks
   cron.schedule(CHECK_INTERVAL, () => {
-    checkForUpdates();
+    checkForUpdates().catch((err) => console.error("[updates] Scheduled check failed:", err.message));
   });
 
   console.log(`[updates] Update check scheduled at ${CHECK_INTERVAL}`);

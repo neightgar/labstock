@@ -195,6 +195,8 @@ router.post("/profile/telegram-notify", async (req, res) => {
   };
 
   const data = {
+    // Master switch: without it the user receives no scheduled notifications at all
+    notifyBot:      req.body.notifyBot      === "1" || req.body.notifyBot      === "on",
     notifyLowStock: req.body.notifyLowStock === "1" || req.body.notifyLowStock === "on",
     notifyExpiring: req.body.notifyExpiring === "1" || req.body.notifyExpiring === "on",
     notifyOrders:   req.body.notifyOrders   === "1" || req.body.notifyOrders   === "on",

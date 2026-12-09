@@ -10,6 +10,14 @@ const DEFAULT_NOTIFY_CRON = "0 9 * * *"; // daily at 09:00
 
 let job = null;
 
+/**
+ * Global switch (BOT_NOTIFY_ENABLED): when it is off, no digest or overdue
+ * reminder is ever sent, regardless of the per-user preferences.
+ */
+async function notificationsEnabled() {
+  return (await getSetting("BOT_NOTIFY_ENABLED")) === "true";
+}
+
 function formatDate(date) {
   return new Date(date).toISOString().split("T")[0];
 }
@@ -48,6 +56,8 @@ function linkSuffix(url) {
 
 async function checkOverdueOrders() {
   try {
+    if (!(await notificationsEnabled())) return;
+
     const today = new Date();
     today.setHours(0, 0, 0, 0);
 
@@ -61,7 +71,7 @@ async function checkOverdueOrders() {
         creator: {
           select: {
             id: true, telegramChatId: true, language: true,
-            notifyOrders: true, notifyQuietFrom: true, notifyQuietTo: true,
+            notifyBot: true, notifyOrders: true, notifyQuietFrom: true, notifyQuietTo: true,
           },
         },
       },
@@ -79,6 +89,7 @@ async function checkOverdueOrders() {
 
     for (const { user, items } of Object.values(byUser)) {
       if (!user?.telegramChatId) continue;
+      if (user.notifyBot !== true) continue; // opted out in the profile
       if (user.notifyOrders === false) continue;
       if (isQuietNow(user)) continue;
 
@@ -101,6 +112,8 @@ async function checkOverdueOrders() {
 
 async function checkInventory() {
   try {
+    if (!(await notificationsEnabled())) return;
+
     const expiryLimit = new Date(Date.now() + EXPIRY_WINDOW_DAYS * 24 * 60 * 60 * 1000);
 
     // Workspace labels for grouped output
@@ -127,9 +140,9 @@ async function checkInventory() {
       }),
     ]);
 
-    // Linked users with their notification preferences
+    // Linked users who explicitly opted in, with their notification preferences
     const users = await prisma.user.findMany({
-      where: { telegramChatId: { not: null } },
+      where: { telegramChatId: { not: null }, notifyBot: true },
       select: {
         telegramChatId: true, language: true, role: true,
         notifyLowStock: true, notifyExpiring: true,
@@ -252,12 +265,23 @@ async function getNotifyCron() {
   return DEFAULT_NOTIFY_CRON;
 }
 
-/** (Re)schedule the daily job — call it again after BOT_NOTIFY_CRON changes. */
+/**
+ * (Re)schedule the daily job — call it again after BOT_NOTIFY_CRON or
+ * BOT_NOTIFY_ENABLED changes. A disabled schedule is not registered at all.
+ */
 async function startInventoryCheckJob() {
   try {
-    const expression = await getNotifyCron();
+    if (job) {
+      job.stop();
+      job = null;
+    }
 
-    if (job) job.stop();
+    if (!(await notificationsEnabled())) {
+      console.log("[checkInventory] Notifications disabled (BOT_NOTIFY_ENABLED != true). Job not scheduled.");
+      return;
+    }
+
+    const expression = await getNotifyCron();
     job = cron.schedule(expression, () => {
       checkInventory();
       checkOverdueOrders();
@@ -274,4 +298,5 @@ module.exports = {
   checkOverdueOrders,
   startInventoryCheckJob,
   getNotifyCron,
+  notificationsEnabled,
 };

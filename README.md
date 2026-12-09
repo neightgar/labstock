@@ -273,6 +273,8 @@ All endpoints support filtering, sorting, and pagination. See Swagger for the fu
 
 Per-user options (low stock, expiring items, overdue deliveries, quiet hours) are in the same profile card. The admin panel lists linked accounts, sends a test message and restarts the bot.
 
+**Notifications are opt-in twice.** The administrator enables the schedule with the **“Send scheduled notifications”** checkbox in `/admin`; each user must also tick **“Receive notifications from the Telegram bot”** in their profile (unchecked by default). Without both, no digests or reminders are ever sent — the schedule checkbox switches the whole job off, the profile checkbox silences one user.
+
 **Buttons instead of commands.** A linked account gets a persistent menu: **Search, Add, Edit, Orders, Summary, Help** — administrators additionally get **Users** (list / create / delete employees). An unlinked chat sees only the **/join** button, so a newcomer can only register. `/menu` reopens the menu, `/cancel` closes an open wizard.
 
 If `APP_URL` is configured, bot replies and daily digests contain direct links to item cards in the Web UI.
@@ -298,12 +300,13 @@ If `APP_URL` is configured, bot replies and daily digests contain direct links t
 
 ### Self-registration
 
-An employee sends `/join` to the bot, chooses a username, enters their name and a work e-mail, then confirms a 6-digit code sent to that address. The request appears in `/admin` → “Registration requests”, where an administrator selects the role and workspaces (or rejects it). The password is generated and sent to the confirmed e-mail — it is also shown once in the admin panel if delivery fails.
+An employee sends `/join` to the bot, chooses a username, enters their name and a work e-mail, then confirms a 6-digit code sent to that address. **The confirmed code is enough** — the account is created immediately with the role “user” in the workspace selected in the admin panel, and the generated password is e-mailed. No administrator approval is required; the manual queue in `/admin` → “Registration requests” is kept only for requests created before this option was enabled.
 
 Configure it in `/admin` → “Registration via Telegram”:
 
-- enable self-registration through the bot;
+- enable self-registration through the bot (without this switch `/join` does nothing);
 - allowed e-mail domains, comma-separated (e.g. `company.ru`) — this limits registration to company mailboxes; empty means any domain, but e-mail verification is still mandatory;
+- the workspace for new accounts (defaults to the first workspace);
 - SMTP server, port, SSL/TLS, user, password and From address (the password is write-only), plus a button that sends a test e-mail.
 
 Spam protection: verified e-mail, domain allowlist, one active request per Telegram chat, max 3 codes per hour, max 5 code attempts, a 10-minute code lifetime and mandatory manual approval.

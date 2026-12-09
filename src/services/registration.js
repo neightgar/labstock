@@ -253,8 +253,25 @@ async function confirmCode(chatId, rawCode) {
     },
   });
 
+  // Self-registration enabled → the confirmed e-mail code is enough:
+  // the account is created immediately, without an administrator decision.
+  if ((await getSetting("REG_ENABLED")) === "true") {
+    try {
+      const created = await activateAccount(updated, {
+        workspaceIds: await getRegistrationWorkspaceIds(),
+        notifyUser:   false,
+      });
+
+      await notifyAdminsCreated(created.user, updated);
+      return { ok: true, request: created.request, autoApproved: true, user: created.user };
+    } catch (err) {
+      console.error("[registration] auto-activation failed:", err.message);
+      // fall through: keep the request for a manual decision
+    }
+  }
+
   await notifyAdmins(updated);
-  return { ok: true, request: updated };
+  return { ok: true, request: updated, autoApproved: false };
 }
 
 /** Tell every administrator with a linked chat that a request is waiting. */
@@ -276,16 +293,41 @@ async function notifyAdmins(request) {
   }
 }
 
-// ── Admin decision ────────────────────────────────────────
+/** Inform administrators that an account was created automatically after verification. */
+async function notifyAdminsCreated(user, request) {
+  const admins = await prisma.user.findMany({
+    where: { role: "admin", telegramChatId: { not: null } },
+    select: { telegramChatId: true, language: true },
+  });
 
-/** Approve: create the user, assign workspaces, send credentials by e-mail. */
-async function approve(requestId, adminId, { role = "user", workspaceIds = [], password = "" } = {}) {
-  const request = await prisma.registrationRequest.findUnique({ where: { id: requestId } });
-  if (!request || request.status !== "PENDING") return { ok: false, error: "not_pending" };
+  for (const admin of admins) {
+    await sendTelegramMessage(
+      admin.telegramChatId,
+      bt(admin.language || "ru", "bot.reg.adminCreated", {
+        username: user.username,
+        email:    request.email,
+      }),
+    );
+  }
+}
 
-  const existing = await prisma.user.findUnique({ where: { username: request.username } });
-  if (existing) return { ok: false, error: "username_taken" };
+// ── Admin decision / automatic activation ─────────────────
 
+/**
+ * Workspaces for accounts created by /join: REG_WORKSPACE_ID when it points at
+ * an existing workspace, otherwise the first workspace.
+ */
+async function getRegistrationWorkspaceIds() {
+  const configured = parseInt(await getSetting("REG_WORKSPACE_ID"), 10);
+  const workspaces = await prisma.workspace.findMany({ orderBy: { id: "asc" }, select: { id: true } });
+
+  if (workspaces.length === 0) return [];
+  if (Number.isInteger(configured) && workspaces.some((ws) => ws.id === configured)) return [configured];
+  return [workspaces[0].id];
+}
+
+/** Create the account for a verified request; used by admin approval and auto-registration. */
+async function activateAccount(request, { adminId = null, role = "user", workspaceIds = [], password = "", notifyUser = true } = {}) {
   const finalRole     = role === "admin" ? "admin" : "user";
   const plainPassword = String(password || "").length >= 8 ? String(password) : generatePassword();
   const passwordHash  = await bcrypt.hash(plainPassword, SALT_ROUNDS);
@@ -311,7 +353,7 @@ async function approve(requestId, adminId, { role = "user", workspaceIds = [], p
     });
   }
 
-  await prisma.registrationRequest.update({
+  const updated = await prisma.registrationRequest.update({
     where: { id: request.id },
     data: { status: "APPROVED", decidedAt: new Date(), decidedBy: adminId },
   });
@@ -332,24 +374,37 @@ async function approve(requestId, adminId, { role = "user", workspaceIds = [], p
     console.error("[registration] credential e-mail failed:", err.message);
   }
 
-  await sendTelegramMessage(
-    request.telegramChatId,
-    bt(request.language || "ru", mailSent ? "bot.reg.approvedTg" : "bot.reg.approvedTgNoMail", {
-      username: user.username,
-    }),
-  );
+  if (notifyUser) {
+    await sendTelegramMessage(
+      request.telegramChatId,
+      bt(request.language || "ru", mailSent ? "bot.reg.approvedTg" : "bot.reg.approvedTgNoMail", {
+        username: user.username,
+      }),
+    );
+  }
 
   // Publish the ready-made menu commands for the new account
   await syncChatCommands(request.telegramChatId, { language: request.language, role: finalRole }).catch(() => {});
 
-  await logAudit(adminId, "user", user.id, "CREATE", {
-    source: "telegram_registration",
+  await logAudit(adminId || user.id, "user", user.id, "CREATE", {
+    source: adminId ? "telegram_registration" : "telegram_registration_auto",
     requestId: request.id,
     role: finalRole,
     workspaces: ids,
   });
 
-  return { ok: true, user, request, password: plainPassword, mailSent };
+  return { ok: true, user, request: updated, password: plainPassword, mailSent };
+}
+
+/** Approve: create the user, assign workspaces, send credentials by e-mail. */
+async function approve(requestId, adminId, { role = "user", workspaceIds = [], password = "" } = {}) {
+  const request = await prisma.registrationRequest.findUnique({ where: { id: requestId } });
+  if (!request || request.status !== "PENDING") return { ok: false, error: "not_pending" };
+
+  const existing = await prisma.user.findUnique({ where: { username: request.username } });
+  if (existing) return { ok: false, error: "username_taken" };
+
+  return activateAccount(request, { adminId, role, workspaceIds, password });
 }
 
 /** Reject the request and tell the requester in Telegram. */
@@ -396,4 +451,5 @@ module.exports = {
   approve,
   reject,
   generatePassword,
+  getRegistrationWorkspaceIds,
 };

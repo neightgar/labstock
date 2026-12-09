@@ -126,6 +126,7 @@ Before writing a file from scratch, check if an analog exists in `~/Projects/hom
 * Account linking uses a one-time 8-character code from the web profile (`telegramLinkCode` + 15 min TTL). `/link CODE` consumes it; `/unlink` or the admin panel clears `telegramChatId`. Never link by username alone — that allowed account takeover.
 * `BOT_TOKEN`, `BOT_ACTIVE`, `BOT_NOTIFY_CRON` and `BOT_LAST_UPDATE_ID` live in the `settings` table; the polling offset is persisted so a restart does not replay old messages.
 * The daily digest cron is configurable in `/admin` (default `0 9 * * *`); the job also sends overdue-delivery reminders and respects per-user `notifyLowStock` / `notifyExpiring` / `notifyOrders` plus quiet hours (`notifyQuietFrom`/`notifyQuietTo`, window may cross midnight).
+* Notifications are opt-in on both sides: `BOT_NOTIFY_ENABLED` (admin checkbox “Send scheduled notifications”) switches the whole job off — `startInventoryCheckJob()` does not even schedule it — and every user has `notifyBot` (default `false`, profile checkbox), so `checkInventory` / `checkOverdueOrders` skip everyone who did not opt in.
 * `sendTelegramMessage` splits messages longer than 4000 characters (Telegram rejects >4096) and is the only place that talks to `sendMessage`.
 * Deep links in messages require `APP_URL` and are built in `src/utils/appUrl.js`.
 * Audit actions: `TELEGRAM_LINK`, `TELEGRAM_UNLINK`, `BOT_TEST_MESSAGE`, `BOT_RESTART`; `/edit` writes `UPDATE` for `reagent` or `consumable`.
@@ -137,8 +138,9 @@ Before writing a file from scratch, check if an analog exists in `~/Projects/hom
 
 ## Self-Registration (Telegram)
 
-* Flow: `/join` in the bot → username → display name → work e-mail → 6-digit code by e-mail → request `PENDING` → admin approves in `/admin` (role, workspaces, optional password)
-* Models: `RegistrationRequest` (`src/services/registration.js`); statuses `EMAIL_PENDING` → `PENDING` → `APPROVED` / `REJECTED`, `CANCELLED` for aborted or expired ones (rows are kept for rate limiting)
+* Flow: `/join` in the bot → username → display name → work e-mail → 6-digit code by e-mail → account created automatically (role `user`, workspace from `REG_WORKSPACE_ID`, password e-mailed)
+* Models: `RegistrationRequest` (`src/services/registration.js`); statuses `EMAIL_PENDING` → `APPROVED` (auto after the code, `decidedBy = null`), `PENDING` only as a fallback when activation fails, `REJECTED` / `CANCELLED` for the legacy manual queue; rows are kept for rate limiting
+* `activateAccount()` is shared by `approve()` (manual, legacy queue) and `confirmCode()` (automatic); the configured workspace falls back to the first one, and admins get a `bot.reg.adminCreated` notification instead of an approval request
 * Spam protection: `REG_ENABLED` switch, `REG_EMAIL_DOMAINS` allowlist (comma-separated, empty = any domain), e-mail verification, one active request per chat, 3 codes/hour, 5 code attempts, 10-minute TTL, manual admin approval
 * SMTP settings (`SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`) live in the `settings` table and are edited in `/admin` → “Registration via Telegram”; the password is write-only (empty field keeps the stored value) and `POST /admin/registration/test` sends a test e-mail
 * `src/services/mailer.js` is the only module that talks to nodemailer; `sendMail` throws when SMTP is not configured, so registration is blocked until an admin sets it up

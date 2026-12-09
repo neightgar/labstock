@@ -302,7 +302,10 @@ async function handleJoinStep(chatId, text, state, message) {
     }
 
     userStates.delete(String(chatId));
-    await sendTelegramMessage(chatId, bt(lang, "bot.reg.submitted"));
+    await sendTelegramMessage(chatId, bt(lang, result.autoApproved ? "bot.reg.created" : "bot.reg.submitted", {
+      username: result.request.username,
+      email:    result.request.email,
+    }));
     return true;
   }
 

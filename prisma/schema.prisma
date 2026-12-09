@@ -254,6 +254,7 @@ model User {
   telegramChatId String?  @map("telegram_chat_id")
   telegramLinkCode          String?   @map("telegram_link_code")
   telegramLinkCodeExpiresAt DateTime? @map("telegram_link_code_expires_at")
+  notifyBot                 Boolean   @default(false) @map("notify_bot")
   notifyLowStock            Boolean   @default(true) @map("notify_low_stock")
   notifyExpiring            Boolean   @default(true) @map("notify_expiring")
   notifyOrders              Boolean   @default(true) @map("notify_orders")

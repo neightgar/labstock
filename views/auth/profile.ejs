@@ -122,6 +122,14 @@
     <hr style="border:none;border-top:1px solid var(--border-subtle);margin:16px 0">
 
     <form method="POST" action="/profile/telegram-notify" class="form-stack">
+      <label class="checkbox-label" style="font-weight:600">
+        <input type="checkbox" name="notifyBot" value="1" <%= currentUser.notifyBot ? 'checked' : '' %>>
+        <span><%= t('auth.profile.notifyBot') %></span>
+      </label>
+      <p class="field-hint" style="margin:0"><%= t('auth.profile.notifyBotHint') %></p>
+
+      <hr style="border:none;border-top:1px solid var(--border-subtle);margin:4px 0">
+
       <label class="checkbox-label">
         <input type="checkbox" name="notifyLowStock" value="1" <%= currentUser.notifyLowStock ? 'checked' : '' %>>
         <span><%= t('auth.profile.notifyLowStock') %></span>

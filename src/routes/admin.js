@@ -26,7 +26,7 @@ router.use(requireAdmin);
 // ── Helpers ───────────────────────────────────────────────
 
 async function loadAdminData() {
-  const [users, workspaces, botToken, botActive, updateStatus, linkedUsers, notifyCron] = await Promise.all([
+  const [users, workspaces, botToken, botActive, updateStatus, linkedUsers, notifyCron, notifyEnabledRaw] = await Promise.all([
     prisma.user.findMany({ orderBy: { id: "asc" } }),
     prisma.workspace.findMany({
       orderBy: { id: "asc" },
@@ -55,12 +55,14 @@ async function loadAdminData() {
       orderBy: { id: "asc" },
     }),
     getSetting("BOT_NOTIFY_CRON"),
+    getSetting("BOT_NOTIFY_ENABLED"),
   ]);
 
   const [
     registrations,
     regEnabled,
     regDomains,
+    regWorkspaceId,
     smtpHost,
     smtpPort,
     smtpSecure,
@@ -71,6 +73,7 @@ async function loadAdminData() {
     registrationSvc.listByStatus("PENDING"),
     getSetting("REG_ENABLED"),
     getSetting("REG_EMAIL_DOMAINS"),
+    getSetting("REG_WORKSPACE_ID"),
     getSetting("SMTP_HOST"),
     getSetting("SMTP_PORT"),
     getSetting("SMTP_SECURE"),
@@ -82,6 +85,7 @@ async function loadAdminData() {
   const registration = {
     enabled: regEnabled === "true",
     domains: regDomains || "",
+    workspaceId: parseInt(regWorkspaceId, 10) || null,
     smtp: {
       host:        smtpHost || "",
       port:        smtpPort || "",
@@ -94,6 +98,7 @@ async function loadAdminData() {
 
   return {
     users, workspaces, botToken, botActive, updateStatus, linkedUsers, notifyCron,
+    notifyEnabled: notifyEnabledRaw === "true",
     registrations, registration,
   };
 }
@@ -118,7 +123,7 @@ async function syncUserWorkspaces(userId, workspaceIds) {
 router.get("/", async (req, res) => {
   const {
     users, workspaces, botToken, botActive, updateStatus,
-    linkedUsers, notifyCron, registrations, registration,
+    linkedUsers, notifyCron, notifyEnabled, registrations, registration,
   } = await loadAdminData();
 
   res.render("admin/index", {
@@ -130,6 +135,7 @@ router.get("/", async (req, res) => {
     update:    updateStatus,
     linkedUsers,
     notifyCron: notifyCron || "",
+    notifyEnabled,
     registrations,
     registration,
     success: req.query.success || null,
@@ -340,9 +346,10 @@ router.post("/workspaces/:id/delete", async (req, res) => {
 
 // ── POST /admin/bot ───────────────────────────────────────
 router.post("/bot", async (req, res) => {
-  const { botToken, botActive, notifyCron } = req.body || {};
-  const isActive  = botActive === "1" || botActive === "true";
-  const cronValue = (notifyCron || "").trim();
+  const { botToken, botActive, notifyCron, notifyEnabled } = req.body || {};
+  const isActive   = botActive === "1" || botActive === "true";
+  const notifyOn   = notifyEnabled === "1" || notifyEnabled === "true";
+  const cronValue  = (notifyCron || "").trim();
 
   // Empty = default schedule; anything else must be a valid cron expression
   if (cronValue && !cron.validate(cronValue)) {
@@ -353,6 +360,8 @@ router.post("/bot", async (req, res) => {
     await setSetting("BOT_TOKEN",  botToken?.trim() || "");
     await setSetting("BOT_ACTIVE", isActive ? "true" : "false");
     await setSetting("BOT_NOTIFY_CRON", cronValue || null);
+    // Master switch: unchecked = no scheduled notifications at all
+    await setSetting("BOT_NOTIFY_ENABLED", notifyOn ? "true" : "false");
     invalidateSettingsCache();
 
     // Restart bot and reschedule daily notifications with the new settings
@@ -440,11 +449,13 @@ router.post("/check-updates", async (req, res) => {
 router.post("/registration", async (req, res) => {
   const body    = req.body || {};
   const port    = parseInt(body.smtpPort, 10);
+  const wsId    = parseInt(body.regWorkspaceId, 10);
   const enabled = body.regEnabled === "1" || body.regEnabled === "true";
 
   try {
     await setSetting("REG_ENABLED", enabled ? "true" : "false");
     await setSetting("REG_EMAIL_DOMAINS", String(body.regDomains || "").trim() || null);
+    await setSetting("REG_WORKSPACE_ID", Number.isInteger(wsId) && wsId > 0 ? String(wsId) : null);
     await setSetting("SMTP_HOST",   String(body.smtpHost || "").trim() || null);
     await setSetting("SMTP_PORT",   Number.isInteger(port) && port > 0 ? String(port) : null);
     await setSetting("SMTP_SECURE", body.smtpSecure === "1" || body.smtpSecure === "true" ? "true" : "false");
@@ -459,8 +470,9 @@ router.post("/registration", async (req, res) => {
     invalidateSettingsCache();
     await logAudit(req.user.id, "settings", 0, "REGISTRATION_SETTINGS", {
       enabled,
-      domains:  String(body.regDomains || "").trim() || null,
-      smtpHost: String(body.smtpHost || "").trim() || null,
+      domains:   String(body.regDomains || "").trim() || null,
+      workspace: Number.isInteger(wsId) && wsId > 0 ? wsId : null,
+      smtpHost:  String(body.smtpHost || "").trim() || null,
     });
 
     res.redirect("/admin?success=registration_saved");

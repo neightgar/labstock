@@ -9,12 +9,25 @@
     if (!ws) return '';
     return currentLang === 'en' ? (ws.nameEn || ws.nameRu) : ws.nameRu;
   }
+  function qs(overrides) {
+    const p = Object.assign({}, query, overrides);
+    return Object.entries(p)
+      .filter(function(e) { return e[1] !== '' && e[1] != null; })
+      .map(function(e) { return encodeURIComponent(e[0]) + '=' + encodeURIComponent(e[1]); })
+      .join('&');
+  }
+  // ACTIVE is the default view; "all" switches the filter off
+  var rawStatus    = (query.status || '').toUpperCase();
+  var currentStatus = rawStatus === 'ALL' ? '' : (rawStatus === 'RECEIVED' ? 'RECEIVED' : 'ACTIVE');
 %>
 <%- include('../layouts/top', { pageTitle, active }) %>
 
 <!-- Feedback banners -->
 <% if (query.added) { %>
   <div class="status-banner" style="margin-bottom:14px"><%= t('orders.added') %></div>
+<% } %>
+<% if (query.received) { %>
+  <div class="status-banner" style="margin-bottom:14px"><%= t('orders.received') %>: <%= query.received %></div>
 <% } %>
 <% if (query.deleted) { %>
   <div class="status-banner" style="margin-bottom:14px"><%= t('feedback.deleted') %>: <%= query.deleted %></div>
@@ -25,6 +38,23 @@
 
 <!-- Toolbar -->
 <div class="page-toolbar">
+  <form class="toolbar-filters" method="get" action="/orders">
+    <input class="search-input" type="text" name="search"
+           placeholder="<%= t('orders.searchPlaceholder') %>"
+           value="<%= query.search || '' %>">
+
+    <select class="select-sm" name="status" onchange="this.form.submit()">
+      <option value="ACTIVE"   <%= currentStatus === 'ACTIVE' ? 'selected' : '' %>><%= t('orders.status.active') %></option>
+      <option value="RECEIVED" <%= currentStatus === 'RECEIVED' ? 'selected' : '' %>><%= t('orders.status.received') %></option>
+      <option value="all"      <%= currentStatus === '' ? 'selected' : '' %>><%= t('orders.status.all') %></option>
+    </select>
+
+    <button type="submit" class="btn btn-ghost btn-sm"><%= t('btn.filter') %></button>
+    <% if (query.search || (rawStatus && rawStatus !== 'ACTIVE')) { %>
+      <a href="/orders" class="btn btn-ghost btn-sm"><%= t('btn.reset') %></a>
+    <% } %>
+  </form>
+
   <div class="toolbar-actions">
     <button type="button" id="btn-select-all" class="btn btn-ghost btn-sm">
       <%= t('orders.selectAll') %>
@@ -32,8 +62,13 @@
     <button type="button" id="btn-export" class="btn btn-ghost btn-sm" disabled>
       ↓ <%= t('orders.exportSelected') %>
     </button>
+    <button type="button" id="btn-received" class="btn btn-ghost btn-sm" disabled>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+      <%= t('orders.markReceived') %>
+    </button>
     <button type="button" id="btn-delete" class="btn btn-danger btn-sm" disabled>
-      <%= t('orders.deleteReceived') %>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>
+      <%= t('btn.delete') %>
     </button>
     <button type="button" class="btn btn-primary btn-sm btn-order"
             data-entity-type="manual"
@@ -57,11 +92,13 @@
     <colgroup>
       <col style="width:40px">
       <col>
+      <col style="width:96px">
       <col style="width:64px">
       <col style="width:54px">
       <col style="width:110px">
       <col style="width:110px">
       <col style="width:100px">
+      <col style="width:110px">
       <col style="width:100px">
       <col style="width:46px">
       <col style="width:90px">
@@ -73,11 +110,13 @@
       <tr>
         <th class="col-check"><input type="checkbox" id="check-all" title="<%= t('orders.selectAll') %>"></th>
         <th><%= t('orders.col.name') %></th>
+        <th><%= t('orders.col.status') %></th>
         <th><%= t('orders.col.quantity') %></th>
         <th><%= t('orders.col.unit') %></th>
         <th><%= t('orders.col.manufacturer') %></th>
         <th><%= t('orders.col.supplier') %></th>
         <th><%= t('orders.col.catalogNumber') %></th>
+        <th><%= t('orders.col.invoice') %></th>
         <th><%= t('orders.col.deliveryDate') %></th>
         <th style="text-align:center"><%= t('orders.col.notify') %></th>
         <th><%= t('orders.col.addedBy') %></th>
@@ -88,6 +127,8 @@
     </thead>
     <tbody>
       <% items.forEach(function(item) { %>
+      <% var atts = (attachmentsByOrder && attachmentsByOrder[item.id]) || []; %>
+      <% var isReceived = item.status === 'RECEIVED'; %>
       <tr data-order-id="<%= item.id %>">
         <td class="col-check">
           <input type="checkbox" name="ids" value="<%= item.id %>" class="row-check">
@@ -98,11 +139,24 @@
             <div class="cell-sub"><%= item.nameEn %></div>
           <% } %>
         </td>
+        <td>
+          <span class="status-badge <%= isReceived ? 'status-decommissioned' : 'status-working' %>">
+            <%= isReceived ? t('orders.status.receivedOne') : t('orders.status.activeOne') %>
+          </span>
+        </td>
         <td class="cell-mono"><%= item.quantity %></td>
         <td><%= item.unit %></td>
         <td><%= item.manufacturer || '—' %></td>
         <td><%= item.supplier || '—' %></td>
         <td class="cell-mono"><%= item.catalogNumber || '—' %></td>
+        <td class="cell-mono" data-att-count="<%= atts.length %>">
+          <%= item.invoiceNumber || '—' %>
+          <% if (atts.length > 0) { %>
+            <a href="/uploads/<%= atts[0].filepath %>" target="_blank" class="attachment-name"
+               style="margin-left:6px"
+               title="<%= atts.map(function(a) { return a.filename; }).join(', ') %>">📎</a>
+          <% } %>
+        </td>
         <% var now = new Date(); var dd = item.deliveryDate ? new Date(item.deliveryDate) : null; %>
         <td class="cell-mono<%= dd && dd < now ? ' text-danger' : '' %>" style="white-space:nowrap">
           <%= dd ? dd.toLocaleDateString(currentLang === 'ru' ? 'ru-RU' : 'en-GB') : '—' %>
@@ -133,15 +187,6 @@
 
 <!-- Pagination -->
 <% if (pages > 1) { %>
-<%
-  function qs(overrides) {
-    const p = Object.assign({}, query, overrides);
-    return Object.entries(p)
-      .filter(function(e) { return e[1] !== '' && e[1] != null; })
-      .map(function(e) { return encodeURIComponent(e[0]) + '=' + encodeURIComponent(e[1]); })
-      .join('&');
-  }
-%>
 <div class="pagination">
   <% if (page > 1) { %>
     <a class="pag-btn" href="/orders?<%= qs({ page: page - 1 }) %>">←</a>
@@ -166,10 +211,11 @@
 
 <script>
 (function () {
-  var checkAll  = document.getElementById('check-all');
-  var btnExport = document.getElementById('btn-export');
-  var btnDelete = document.getElementById('btn-delete');
-  var btnSelAll = document.getElementById('btn-select-all');
+  var checkAll    = document.getElementById('check-all');
+  var btnExport   = document.getElementById('btn-export');
+  var btnReceived = document.getElementById('btn-received');
+  var btnDelete   = document.getElementById('btn-delete');
+  var btnSelAll   = document.getElementById('btn-select-all');
 
   function getChecked() {
     return Array.from(document.querySelectorAll('.row-check:checked')).map(function (cb) { return cb.value; });
@@ -177,8 +223,9 @@
 
   function updateButtons() {
     var n = getChecked().length;
-    if (btnExport) btnExport.disabled = n === 0;
-    if (btnDelete) btnDelete.disabled = n === 0;
+    if (btnExport)   btnExport.disabled   = n === 0;
+    if (btnReceived) btnReceived.disabled = n === 0;
+    if (btnDelete)   btnDelete.disabled   = n === 0;
     if (btnSelAll) btnSelAll.textContent = n > 0 ? '<%= t("orders.clearAll") %>' : '<%= t("orders.selectAll") %>';
     if (checkAll) {
       var all = document.querySelectorAll('.row-check');
@@ -191,6 +238,13 @@
     var form = document.createElement('form');
     form.method = 'post';
     form.action = action;
+
+    var returnTo = document.createElement('input');
+    returnTo.type  = 'hidden';
+    returnTo.name  = 'returnTo';
+    returnTo.value = window.location.pathname + window.location.search;
+    form.appendChild(returnTo);
+
     ids.forEach(function (id) {
       var inp = document.createElement('input');
       inp.type  = 'hidden';
@@ -217,8 +271,8 @@
 
   if (btnSelAll) {
     btnSelAll.addEventListener('click', function () {
-      var all    = document.querySelectorAll('.row-check');
-      var anyOn  = getChecked().length > 0;
+      var all   = document.querySelectorAll('.row-check');
+      var anyOn = getChecked().length > 0;
       all.forEach(function (cb) { cb.checked = !anyOn; });
       updateButtons();
     });
@@ -232,11 +286,20 @@
     });
   }
 
+  if (btnReceived) {
+    btnReceived.addEventListener('click', function () {
+      var ids = getChecked();
+      if (!ids.length) return;
+      if (!confirm('<%= t("orders.confirmReceived") %>')) return;
+      submitWithIds('/orders/received', ids);
+    });
+  }
+
   if (btnDelete) {
     btnDelete.addEventListener('click', function () {
       var ids = getChecked();
       if (!ids.length) return;
-      if (!confirm('<%= t("confirm.delete") %>')) return;
+      if (!confirm('<%= t("confirm.deleteForever") %>')) return;
       submitWithIds('/orders/delete', ids);
     });
   }

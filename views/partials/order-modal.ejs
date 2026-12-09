@@ -27,6 +27,9 @@
      data-title-edit="<%= t('orders.modal.editTitle') %>"
      data-msg-added="<%= t('orders.added') %>"
      data-msg-saved="<%= t('feedback.saved') %>"
+     data-msg-reordered="<%= t('orders.reorderCreated') %>"
+     data-hint-received="<%= t('orders.modal.receivedHint') %>"
+     data-error-file="<%= t('orders.error.notPdf') %>"
      role="dialog" aria-modal="true" aria-labelledby="om-title">
   <div class="modal-box">
     <div class="modal-header">
@@ -38,14 +41,16 @@
       <input type="hidden" name="entityType" id="om-entityType" value="manual">
       <input type="hidden" name="entityId"   id="om-entityId"   value="">
 
-      <div class="form-group">
-        <label class="form-label" for="om-nameRu"><%= t('orders.field.nameRu') %> *</label>
-        <input type="text" id="om-nameRu" name="nameRu" class="form-input" required>
-      </div>
-
-      <div class="form-group">
-        <label class="form-label" for="om-nameEn"><%= t('orders.field.nameEn') %></label>
-        <input type="text" id="om-nameEn" name="nameEn" class="form-input">
+      <!-- Two-column layout keeps the card compact (no vertical scroll) -->
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label" for="om-nameRu"><%= t('orders.field.nameRu') %> *</label>
+          <input type="text" id="om-nameRu" name="nameRu" class="form-input" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="om-nameEn"><%= t('orders.field.nameEn') %></label>
+          <input type="text" id="om-nameEn" name="nameEn" class="form-input">
+        </div>
       </div>
 
       <div class="form-row">
@@ -60,30 +65,38 @@
         </div>
       </div>
 
-      <div class="form-group">
-        <label class="form-label" for="om-manufacturer"><%= t('orders.field.manufacturer') %></label>
-        <input type="text" id="om-manufacturer" name="manufacturer" class="form-input">
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label" for="om-manufacturer"><%= t('orders.field.manufacturer') %></label>
+          <input type="text" id="om-manufacturer" name="manufacturer" class="form-input">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="om-supplier"><%= t('orders.field.supplier') %></label>
+          <input type="text" id="om-supplier" name="supplier" class="form-input"
+                 list="om-suppliers-list" autocomplete="off">
+        </div>
       </div>
 
-      <div class="form-group">
-        <label class="form-label" for="om-catalogNumber"><%= t('orders.field.catalogNumber') %></label>
-        <input type="text" id="om-catalogNumber" name="catalogNumber" class="form-input">
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label" for="om-catalogNumber"><%= t('orders.field.catalogNumber') %></label>
+          <input type="text" id="om-catalogNumber" name="catalogNumber" class="form-input">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="om-supplierCatalogNumber"><%= t('orders.field.supplierCatalogNumber') %></label>
+          <input type="text" id="om-supplierCatalogNumber" name="supplierCatalogNumber" class="form-input">
+        </div>
       </div>
 
-      <div class="form-group">
-        <label class="form-label" for="om-supplier"><%= t('orders.field.supplier') %></label>
-        <input type="text" id="om-supplier" name="supplier" class="form-input"
-               list="om-suppliers-list" autocomplete="off">
-      </div>
-
-      <div class="form-group">
-        <label class="form-label" for="om-supplierCatalogNumber"><%= t('orders.field.supplierCatalogNumber') %></label>
-        <input type="text" id="om-supplierCatalogNumber" name="supplierCatalogNumber" class="form-input">
-      </div>
-
-      <div class="form-group">
-        <label class="form-label" for="om-deliveryDate"><%= t('orders.field.deliveryDate') %></label>
-        <input type="date" id="om-deliveryDate" name="deliveryDate" class="form-input">
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label" for="om-invoiceNumber"><%= t('orders.field.invoiceNumber') %></label>
+          <input type="text" id="om-invoiceNumber" name="invoiceNumber" class="form-input">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="om-deliveryDate"><%= t('orders.field.deliveryDate') %></label>
+          <input type="date" id="om-deliveryDate" name="deliveryDate" class="form-input">
+        </div>
       </div>
 
       <div class="form-group">
@@ -93,9 +106,29 @@
         </label>
       </div>
 
+      <!-- Received order hint -->
+      <div class="form-group" id="om-status-row" hidden>
+        <span class="status-badge status-decommissioned"><%= t('orders.status.receivedOne') %></span>
+        <p class="cell-sub" style="margin-top:6px" id="om-status-hint"></p>
+      </div>
+
+      <!-- Invoice PDF (available once the order is saved) -->
+      <div class="form-group" id="om-attachments" hidden>
+        <label class="form-label"><%= t('orders.field.invoiceFile') %></label>
+        <div id="om-attachments-list" class="attachment-list"></div>
+        <div style="display:flex;gap:8px;align-items:center">
+          <input type="file" id="om-invoice-file" accept="application/pdf,.pdf"
+                 style="font-size:0.82rem">
+          <button type="button" class="btn btn-ghost btn-sm" id="om-attach-upload">
+            <%= t('attachments.upload') %>
+          </button>
+        </div>
+        <p class="cell-sub" style="margin-top:6px"><%= t('orders.field.invoiceFileHint') %></p>
+      </div>
+
       <div class="modal-actions">
         <button type="button" class="btn btn-ghost" id="om-cancel"><%= t('btn.cancel') %></button>
-        <button type="submit" class="btn btn-primary" id="om-submit"><%= t('orders.modal.submit') %></button>
+        <button type="submit" class="btn btn-primary" id="om-submit"><%= t('btn.order') %></button>
       </div>
     </form>
   </div>
@@ -111,27 +144,134 @@
   var qtyInput   = document.getElementById('om-quantity');
   var titleEl    = document.getElementById('om-title');
   var submitBtn  = document.getElementById('om-submit');
+  var statusRow  = document.getElementById('om-status-row');
+  var statusHint = document.getElementById('om-status-hint');
+  var attBox     = document.getElementById('om-attachments');
+  var attList    = document.getElementById('om-attachments-list');
+  var fileInput  = document.getElementById('om-invoice-file');
+  var uploadBtn  = document.getElementById('om-attach-upload');
+
   var currentEditId = null;
+  var currentAttachments = [];
 
-  var LABEL_CREATE = modal.dataset.titleCreate;
-  var LABEL_EDIT   = modal.dataset.titleEdit;
-  var LABEL_ADD    = submitBtn.textContent;
-  var LABEL_SAVE   = '<%= t("btn.save") %>';
+  var LABEL_CREATE   = modal.dataset.titleCreate;
+  var LABEL_EDIT     = modal.dataset.titleEdit;
+  var LABEL_ACTION   = submitBtn.textContent;
+  var MSG_SAVED      = modal.dataset.msgSaved;
+  var MSG_REORDERED  = modal.dataset.msgReordered;
+  var HINT_RECEIVED  = modal.dataset.hintReceived;
+  var ERR_FILE       = modal.dataset.errorFile;
+  var CONFIRM_DETACH = '<%= t("attachments.confirmDelete") %>';
 
+  function esc(s) {
+    return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  function toast(msg, type) {
+    if (window.showToast) window.showToast(msg, type);
+  }
+
+  // ── Invoice PDFs ──────────────────────────────────────
+  function renderAttachments() {
+    if (!attList) return;
+    attList.innerHTML = '';
+
+    if (currentAttachments.length === 0) {
+      var empty = document.createElement('p');
+      empty.className = 'cell-sub';
+      empty.style.margin = '0';
+      empty.textContent = '<%= t("attachments.empty") %>';
+      attList.appendChild(empty);
+      return;
+    }
+
+    currentAttachments.forEach(function (att) {
+      var row = document.createElement('div');
+      row.className = 'attachment-row';
+
+      var link = document.createElement('a');
+      link.className = 'attachment-name';
+      link.href = '/uploads/' + att.filepath;
+      link.target = '_blank';
+      link.textContent = att.filename;
+
+      var del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'attachment-del';
+      del.textContent = '<%= t("btn.delete") %>';
+      del.addEventListener('click', function () { deleteAttachment(att.id); });
+
+      row.appendChild(link);
+      row.appendChild(del);
+      attList.appendChild(row);
+    });
+  }
+
+  function deleteAttachment(attId) {
+    if (!currentEditId || !confirm(CONFIRM_DETACH)) return;
+
+    fetch('/orders/' + currentEditId + '/attachments/' + attId + '/delete', {
+      method: 'POST',
+      headers: { 'Accept': 'application/json' },
+    })
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        if (!data.ok) return;
+        currentAttachments = currentAttachments.filter(function (a) { return a.id !== attId; });
+        renderAttachments();
+      })
+      .catch(function () { toast('<%= t("feedback.error") %>', 'error'); });
+  }
+
+  function uploadAttachment() {
+    if (!currentEditId) return;
+
+    var file = fileInput && fileInput.files && fileInput.files[0];
+    if (!file) return;
+
+    var body = new FormData();
+    body.append('file', file);
+
+    uploadBtn.disabled = true;
+    fetch('/orders/' + currentEditId + '/attachments', {
+      method: 'POST',
+      headers: { 'Accept': 'application/json' },
+      body: body,
+    })
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        if (data.ok && data.attachment) {
+          currentAttachments.push(data.attachment);
+          renderAttachments();
+          fileInput.value = '';
+        } else {
+          toast(data.error || ERR_FILE, 'error');
+        }
+      })
+      .catch(function () { toast(ERR_FILE, 'error'); })
+      .finally(function () { uploadBtn.disabled = false; });
+  }
+
+  // ── Open / close ──────────────────────────────────────
   function openOrderModal(data) {
     currentEditId = data.id || null;
-    titleEl.textContent    = currentEditId ? LABEL_EDIT   : LABEL_CREATE;
-    submitBtn.textContent  = currentEditId ? LABEL_SAVE   : LABEL_ADD;
+    currentAttachments = data.attachments || [];
+
+    var isReceived = data.status === 'RECEIVED';
+
+    titleEl.textContent   = currentEditId ? LABEL_EDIT : LABEL_CREATE;
+    submitBtn.textContent = LABEL_ACTION;
 
     document.getElementById('om-entityType').value            = data.entityType            || 'manual';
     document.getElementById('om-entityId').value              = data.entityId              || '';
-    document.getElementById('om-nameRu').value                = data.nameRu               || '';
-    document.getElementById('om-nameEn').value                = data.nameEn               || '';
-    document.getElementById('om-unit').value                  = data.unit                 || '';
+    document.getElementById('om-nameRu').value                = data.nameRu                || '';
+    document.getElementById('om-nameEn').value                = data.nameEn                || '';
+    document.getElementById('om-unit').value                  = data.unit                  || '';
     document.getElementById('om-manufacturer').value          = data.manufacturer          || '';
     document.getElementById('om-catalogNumber').value         = data.catalogNumber         || '';
     document.getElementById('om-supplier').value              = data.supplier              || '';
     document.getElementById('om-supplierCatalogNumber').value = data.supplierCatalogNumber || '';
+    document.getElementById('om-invoiceNumber').value         = data.invoiceNumber         || '';
 
     var dd = data.deliveryDate ? String(data.deliveryDate).slice(0, 10) : '';
     document.getElementById('om-deliveryDate').value = dd;
@@ -139,6 +279,14 @@
     var notifyCheck = document.getElementById('om-notifyOnOverdue');
     notifyCheck.disabled = !dd;
     notifyCheck.checked  = !!(dd && data.notifyOnOverdue);
+
+    // Received orders: "Заказать" creates a new active order
+    statusRow.hidden = !isReceived;
+    if (isReceived) statusHint.textContent = HINT_RECEIVED;
+
+    // Invoice PDFs are managed only for saved orders
+    attBox.hidden = !currentEditId;
+    if (currentEditId) renderAttachments();
 
     qtyInput.value = data.quantity != null ? data.quantity : '';
     modal.classList.add('is-open');
@@ -148,9 +296,10 @@
   function closeOrderModal() {
     modal.classList.remove('is-open');
     currentEditId = null;
+    currentAttachments = [];
+    if (fileInput) fileInput.value = '';
   }
 
-  // deliveryDate → notifyOnOverdue dependency
   document.getElementById('om-deliveryDate').addEventListener('input', function () {
     var notifyCheck = document.getElementById('om-notifyOnOverdue');
     if (!this.value) {
@@ -170,7 +319,9 @@
     if (e.key === 'Escape' && modal.classList.contains('is-open')) closeOrderModal();
   });
 
-  // Wire all "Order" buttons on the page
+  if (uploadBtn) uploadBtn.addEventListener('click', uploadAttachment);
+
+  // Wire all "Order" buttons across the app
   document.querySelectorAll('.btn-order').forEach(function (btn) {
     btn.addEventListener('click', function () {
       openOrderModal({
@@ -187,7 +338,7 @@
     });
   });
 
-  // Submit: POST (create) or PUT (edit)
+  // Submit: POST (new order) or PUT (edit / re-order a received one)
   form.addEventListener('submit', function (e) {
     e.preventDefault();
     var editId = currentEditId;
@@ -204,63 +355,75 @@
     })
       .then(function (r) { return r.json(); })
       .then(function (data) {
-        if (data.ok) {
-          closeOrderModal();
-          if (editId && data.item) {
-            updateOrderRow(data.item);
-            if (window.showToast) window.showToast(modal.dataset.msgSaved, 'success');
-          } else {
-            window.location.reload();
-          }
+        if (!data.ok) {
+          toast(data.error || '<%= t("feedback.error") %>', 'error');
+          return;
+        }
+
+        closeOrderModal();
+
+        if (data.created) {
+          toast(MSG_REORDERED, 'success');
+          window.location.reload();
+          return;
+        }
+        if (editId && data.item) {
+          updateOrderRow(data.item);
+          toast(MSG_SAVED, 'success');
         } else {
-          if (window.showToast) window.showToast(data.error || 'Error', 'error');
+          window.location.reload();
         }
       })
-      .catch(function () {
-        if (window.showToast) window.showToast('Error', 'error');
-      })
-      .finally(function () {
-        submitBtn.disabled = false;
-      });
+      .catch(function () { toast('<%= t("feedback.error") %>', 'error'); })
+      .finally(function () { submitBtn.disabled = false; });
   });
-
-  function esc(s) {
-    return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  }
 
   function updateOrderRow(item) {
     var row = document.querySelector('tr[data-order-id="' + item.id + '"]');
     if (!row) return;
+
     var cells = row.querySelectorAll('td');
-    // 0: checkbox, 1: name, 2: qty, 3: unit, 4: manufacturer, 5: supplier,
-    // 6: catalogNumber, 7: deliveryDate, 8: notify, 9: addedBy, 10: date, [11: ws], last: actions
+    // 0: checkbox, 1: name, 2: status, 3: qty, 4: unit, 5: manufacturer,
+    // 6: supplier, 7: catalog, 8: invoice, 9: delivery, 10: notify,
+    // 11: addedBy, 12: date, [13: workspace], last: actions
+
     cells[1].innerHTML =
       '<div class="cell-name">' + esc(item.nameRu) + '</div>' +
       (item.nameEn && item.nameEn !== item.nameRu
         ? '<div class="cell-sub">' + esc(item.nameEn) + '</div>'
         : '');
-    cells[2].className = 'cell-mono';
-    cells[2].textContent = item.quantity;
-    cells[3].textContent = item.unit;
-    cells[4].textContent = item.manufacturer || '—';
-    cells[5].textContent = item.supplier || '—';
-    cells[6].className = 'cell-mono';
-    cells[6].textContent = item.catalogNumber || '—';
 
-    var dd = item.deliveryDate ? new Date(item.deliveryDate) : null;
+    cells[3].className = 'cell-mono';
+    cells[3].textContent = item.quantity;
+    cells[4].textContent = item.unit;
+    cells[5].textContent = item.manufacturer || '—';
+    cells[6].textContent = item.supplier || '—';
+    cells[7].className = 'cell-mono';
+    cells[7].textContent = item.catalogNumber || '—';
+
+    var attCount = parseInt(cells[8].dataset.attCount || '0', 10);
+    cells[8].className = 'cell-mono';
+    cells[8].textContent = item.invoiceNumber || '—';
+    if (attCount > 0) {
+      var clip = document.createElement('span');
+      clip.title = cells[8].title || '';
+      clip.textContent = ' 📎';
+      cells[8].appendChild(clip);
+    }
+
+    var dd  = item.deliveryDate ? new Date(item.deliveryDate) : null;
     var now = new Date();
-    cells[7].className = 'cell-mono' + (dd && dd < now ? ' text-danger' : '');
-    cells[7].style.whiteSpace = 'nowrap';
-    cells[7].textContent = dd
+    cells[9].className = 'cell-mono' + (dd && dd < now ? ' text-danger' : '');
+    cells[9].style.whiteSpace = 'nowrap';
+    cells[9].textContent = dd
       ? dd.toLocaleDateString('<%= currentLang === "ru" ? "ru-RU" : "en-GB" %>')
       : '—';
 
-    cells[8].innerHTML = item.notifyOnOverdue
+    cells[10].innerHTML = item.notifyOnOverdue
       ? '<span title="<%= t("orders.field.notifyOnOverdue") %>">🔔</span>'
       : '';
   }
 
-  // Expose globals
   window.openOrderModal = openOrderModal;
 
   window.editOrderItem = function (id) {
@@ -269,9 +432,7 @@
       .then(function (data) {
         if (data.ok && data.item) openOrderModal(data.item);
       })
-      .catch(function () {
-        if (window.showToast) window.showToast('Error', 'error');
-      });
+      .catch(function () { toast('<%= t("feedback.error") %>', 'error'); });
   };
 }());
 </script>

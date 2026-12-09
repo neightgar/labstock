@@ -547,7 +547,8 @@ async function handleOrders(chatId) {
   const workspaces = await getWorkspaces(user);
   const wmap       = Object.fromEntries(workspaces.map((w) => [w.id, w]));
   const multiWs    = workspaces.length > 1 || isAdmin;
-  const where      = wsBotWhere(workspaces, isAdmin);
+  // Received orders are history — the bot reports only active ones
+  const where      = { status: "ACTIVE", ...wsBotWhere(workspaces, isAdmin) };
 
   const count = await prisma.orderItem.count({ where });
 
@@ -564,7 +565,7 @@ async function handleOrders(chatId) {
   // Multi-workspace: show count per workspace
   const lines = [bt(lang, "bot.orders.title")];
   for (const ws of workspaces) {
-    const wsCount = await prisma.orderItem.count({ where: { workspaceId: ws.id } });
+    const wsCount = await prisma.orderItem.count({ where: { workspaceId: ws.id, status: "ACTIVE" } });
     if (wsCount > 0) {
       lines.push(`\u{1F4C1} ${wsName(ws, lang)}: ${bt(lang, "bot.orders.count", { count: wsCount })}`);
     }

@@ -13,6 +13,8 @@ async function exportToXlsx(items) {
     { header: "Каталожный номер",         key: "catalogNumber",         width: 18 },
     { header: "Поставщик",               key: "supplier",              width: 22 },
     { header: "Кат. номер поставщика",   key: "supplierCatalogNumber", width: 22 },
+    { header: "Счет",                     key: "invoiceNumber",         width: 16 },
+    { header: "Статус",                   key: "status",                width: 12 },
     { header: "Дата поставки",            key: "deliveryDate",          width: 16 },
   ];
 
@@ -38,6 +40,8 @@ async function exportToXlsx(items) {
       catalogNumber:         item.catalogNumber         || "",
       supplier:              item.supplier              || "",
       supplierCatalogNumber: item.supplierCatalogNumber || "",
+      invoiceNumber:         item.invoiceNumber         || "",
+      status:                item.status === "RECEIVED" ? "Получен" : "Актуальный",
       deliveryDate:          item.deliveryDate ? new Date(item.deliveryDate).toISOString().slice(0, 10) : "",
     });
   });

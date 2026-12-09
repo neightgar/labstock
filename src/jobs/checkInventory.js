@@ -32,6 +32,7 @@ async function checkOverdueOrders() {
       where: {
         deliveryDate:    { lt: today },
         notifyOnOverdue: true,
+        status:          "ACTIVE", // received orders are fulfilled, not overdue
       },
       include: {
         creator: { select: { id: true, telegramChatId: true, language: true } },

@@ -5,13 +5,14 @@
  *   description: Order list management
  */
 
-const express = require("express");
+const { createRouter } = require("../../../utils/router");
 const svc = require("../../../services/orderService");
+const { removeAttachmentsForOrders } = require("../../../services/orderAttachments");
 const { exportToXlsx } = require("../../../services/orderExport");
 const { logAudit } = require("../../../middleware/audit");
 const { ok, err, parseId } = require("./_helpers");
 
-const router = express.Router();
+const router = createRouter();
 
 function buildPayload(body) {
   if (!body || typeof body !== "object" || Array.isArray(body))
@@ -43,9 +44,13 @@ function buildPayload(body) {
     return { error: { code: "VALIDATION_ERROR", message: "unit is required" } };
   d.unit = body.unit.trim();
 
-  d.manufacturer  = body.manufacturer?.toString().trim()  || null;
-  d.catalogNumber = body.catalogNumber?.toString().trim() || null;
-  d.notes         = body.notes?.toString().trim()         || null;
+  d.manufacturer          = body.manufacturer?.toString().trim()          || null;
+  d.catalogNumber         = body.catalogNumber?.toString().trim()         || null;
+  d.supplier              = body.supplier?.toString().trim()              || null;
+  d.supplierCatalogNumber = body.supplierCatalogNumber?.toString().trim() || null;
+  d.invoiceNumber         = body.invoiceNumber?.toString().trim()         || null;
+  d.deliveryDate          = body.deliveryDate ? new Date(body.deliveryDate) : null;
+  d.notifyOnOverdue       = body.notifyOnOverdue === true || body.notifyOnOverdue === "true";
 
   return { payload: d };
 }
@@ -63,15 +68,24 @@ function buildPayload(body) {
  *       - in: query
  *         name: limit
  *         schema: { type: integer, default: 50 }
+ *       - in: query
+ *         name: search
+ *         schema: { type: string }
+ *         description: Name (RU/EN), CAS, manufacturer, supplier, catalog number or invoice
+ *       - in: query
+ *         name: status
+ *         schema: { type: string, enum: [ACTIVE, RECEIVED] }
  *     responses:
  *       200:
  *         description: Paginated order items list
  */
 router.get("/", async (req, res, next) => {
   try {
-    const page  = Math.max(1, parseInt(req.query.page)  || 1);
-    const limit = Math.min(200, Math.max(1, parseInt(req.query.limit) || 50));
-    const result = await svc.findAll({ page, limit }, req.user);
+    const page   = Math.max(1, parseInt(req.query.page)  || 1);
+    const limit  = Math.min(200, Math.max(1, parseInt(req.query.limit) || 50));
+    const search = (req.query.search || "").toString().trim();
+    const status = (req.query.status || "").toString().toUpperCase();
+    const result = await svc.findAll({ page, limit, search, status }, req.user);
     res.json(ok(result.items, { page, limit, total: result.total }));
   } catch (e) { next(e); }
 });
@@ -100,7 +114,11 @@ router.get("/", async (req, res, next) => {
  *               unit:          { type: string }
  *               manufacturer:  { type: string }
  *               catalogNumber: { type: string }
- *               notes:         { type: string }
+ *               supplier:      { type: string }
+ *               supplierCatalogNumber: { type: string }
+ *               invoiceNumber: { type: string }
+ *               deliveryDate:  { type: string, format: date }
+ *               notifyOnOverdue: { type: boolean }
  *     responses:
  *       201:
  *         description: Created order item
@@ -144,9 +162,47 @@ router.delete("/", async (req, res, next) => {
     const intIds = ids.map(Number).filter((n) => Number.isInteger(n) && n > 0);
     if (intIds.length === 0)
       return res.status(400).json(err("VALIDATION_ERROR", "ids must contain positive integers"));
-    const result = await svc.deleteMany(intIds);
-    await logAudit(req.apiUserId, "order_item", 0, "DELETE_MANY", { ids: intIds });
+    const accessible = await svc.findAccessible(intIds, req.user);
+    const accessibleIds = accessible.map((i) => i.id);
+    await removeAttachmentsForOrders(accessibleIds);
+    const result = await svc.deleteMany(accessibleIds, req.user);
+    await logAudit(req.apiUserId, "order_item", 0, "DELETE_MANY", { ids: accessibleIds });
     res.json(ok({ deleted: result.count }));
+  } catch (e) { next(e); }
+});
+
+/**
+ * @swagger
+ * /orders/received:
+ *   post:
+ *     summary: Mark order items as received
+ *     tags: [Orders]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [ids]
+ *             properties:
+ *               ids:
+ *                 type: array
+ *                 items: { type: integer }
+ *     responses:
+ *       200:
+ *         description: Number of order items marked as received
+ */
+router.post("/received", async (req, res, next) => {
+  try {
+    const ids = req.body?.ids;
+    if (!Array.isArray(ids) || ids.length === 0)
+      return res.status(400).json(err("VALIDATION_ERROR", "ids must be a non-empty array"));
+    const intIds = ids.map(Number).filter((n) => Number.isInteger(n) && n > 0);
+    if (intIds.length === 0)
+      return res.status(400).json(err("VALIDATION_ERROR", "ids must contain positive integers"));
+    const result = await svc.markReceived(intIds, req.user);
+    await logAudit(req.apiUserId, "order_item", 0, "RECEIVE_MANY", { ids: intIds, count: result.count });
+    res.json(ok({ received: result.count }));
   } catch (e) { next(e); }
 });
 

@@ -168,6 +168,8 @@ model OrderItem {
   catalogNumber         String?   @map("catalog_number")
   supplier              String?
   supplierCatalogNumber String?   @map("supplier_catalog_number")
+  invoiceNumber         String?   @map("invoice_number")
+  status                OrderStatus @default(ACTIVE)
   deliveryDate          DateTime? @map("delivery_date")
   notifyOnOverdue       Boolean   @default(false) @map("notify_on_overdue")
   createdBy     Int      @map("created_by")
@@ -176,7 +178,13 @@ model OrderItem {
   workspace     Workspace @relation(fields: [workspaceId], references: [id])
   createdAt     DateTime @default(now()) @map("created_at")
 
+  @@index([status])
   @@map("order_items")
+}
+
+enum OrderStatus {
+  ACTIVE
+  RECEIVED
 }
 
 // ─── Протоколы (SOP) ───────────────────────────────────────────────────────

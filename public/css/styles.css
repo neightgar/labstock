@@ -598,6 +598,25 @@ input, textarea, select { font: inherit; }
 }
 .btn-danger:hover { background: var(--rust); color: #fff; border-color: var(--rust); }
 
+.btn-success {
+  background: var(--ok-light);
+  color: var(--ok);
+  border: 1px solid var(--ok-border);
+}
+.btn-success:hover { background: var(--ok); color: #fff; border-color: var(--ok); }
+
+/* Disabled actions stay button-shaped (not plain text) but muted */
+.btn:disabled,
+.btn:disabled:hover {
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+  opacity: 0.6;
+  cursor: not-allowed;
+  box-shadow: none;
+  transform: none;
+}
+
 /* ── Fields ─────────────────────────────────────────────── */
 .field { display: flex; flex-direction: column; gap: 5px; }
 

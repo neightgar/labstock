@@ -204,8 +204,9 @@ async function handleJoinStart(chatId, message, lang) {
 
   const pending = await registration.getPendingForChat(chatId);
   if (pending && pending.status === "PENDING") {
-    // Verified, but the workspace was not chosen yet → resume that step
-    if (pending.verifiedAt && (await registration.isEnabled())) {
+    // Verified, but the workspace was not chosen yet → resume that step;
+    // a requested workspace is already waiting for the administrator
+    if (pending.verifiedAt && !pending.requestedWorkspace && (await registration.isEnabled())) {
       await startWorkspaceChoice(chatId, lang, pending);
       return;
     }
@@ -366,32 +367,38 @@ async function handleJoinStep(chatId, text, state, message) {
 
   if (state.step === "join_workspace") {
     const workspaces = state.workspaces || [];
-
-    if (/^(новое|новая|new|create|создать)$/i.test(value)) {
-      userStates.set(String(chatId), { ...state, step: "join_ws_name" });
-      await sendTelegramMessage(chatId, bt(lang, "bot.reg.askWorkspaceName"));
-      return true;
-    }
-
     const index = parseInt(value, 10);
-    if (isNaN(index) || index < 1 || index > workspaces.length) {
-      await sendTelegramMessage(chatId, bt(lang, "bot.reg.badWorkspace"));
+    const isNumber = /^\d+$/.test(value);
+
+    // A number must point at an existing workspace
+    if (isNumber) {
+      if (index >= 1 && index <= workspaces.length) {
+        await finishWorkspaceChoice(chatId, lang, state.requestId, {
+          workspaceId: workspaces[index - 1].id,
+        });
+      } else {
+        await sendTelegramMessage(chatId, bt(lang, "bot.reg.badWorkspace"));
+      }
       return true;
     }
 
-    await finishWorkspaceChoice(chatId, lang, state.requestId, {
-      workspaceId: workspaces[index - 1].id,
-    });
-    return true;
-  }
+    // Any other text is a request for a workspace that does not exist yet:
+    // an administrator creates it and attaches the employee
+    if (value.length >= 2 && value.length <= 64) {
+      const result = await registration.requestWorkspace(state.requestId, value);
 
-  if (state.step === "join_ws_name") {
-    if (value.length < 2 || value.length > 64) {
-      await sendTelegramMessage(chatId, bt(lang, "bot.reg.badWorkspaceName"));
+      if (!result.ok) {
+        await sendTelegramMessage(chatId, bt(lang, regErrorKey(result.error)));
+        if (result.error === "not_pending") userStates.delete(String(chatId));
+        return true;
+      }
+
+      userStates.delete(String(chatId));
+      await sendTelegramMessage(chatId, bt(lang, "bot.reg.workspaceRequested", { workspace: value }));
       return true;
     }
 
-    await finishWorkspaceChoice(chatId, lang, state.requestId, { newWorkspaceName: value });
+    await sendTelegramMessage(chatId, bt(lang, "bot.reg.badWorkspace"));
     return true;
   }
 

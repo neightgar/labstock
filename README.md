@@ -273,7 +273,7 @@ All endpoints support filtering, sorting, and pagination. See Swagger for the fu
 
 Per-user options (low stock, expiring items, overdue deliveries, quiet hours) are in the same profile card. The admin panel lists linked accounts, sends a test message and restarts the bot.
 
-**Notifications are opt-in twice.** The administrator enables the schedule with the **“Send scheduled notifications”** checkbox in `/admin`; each user must also tick **“Receive notifications from the Telegram bot”** in their profile (unchecked by default). Without both, no digests or reminders are ever sent — the schedule checkbox switches the whole job off, the profile checkbox silences one user.
+**Notifications are opt-in twice.** The administrator enables the schedule with the **“Send scheduled notifications”** checkbox in `/admin`; each user must also tick **“Receive notifications from the Telegram bot”** in their profile (unchecked by default). An administrator can tick the same option per user in `/admin` → user card. Without both, no digests or reminders are ever sent — the schedule checkbox switches the whole job off, the profile checkbox silences one user.
 
 **Buttons instead of commands.** A linked account gets a persistent menu: **Search, Add, Edit, Orders, Summary, Help** — administrators additionally get **Users** (list / create / delete employees). An unlinked chat sees only the **/join** button, so a newcomer can only register. `/menu` reopens the menu, `/cancel` closes an open wizard.
 
@@ -300,7 +300,9 @@ If `APP_URL` is configured, bot replies and daily digests contain direct links t
 
 ### Self-registration
 
-An employee sends `/join` to the bot, chooses a username, enters their name and a work e-mail, confirms a 6-digit code sent to that address, then **picks the workspace** they will work in — either an existing one from the list or a new one they name themselves (useful when a new lab group is registering and its workspace does not exist yet). **The confirmed code is enough**: the account is created immediately with the role “user” in that workspace and the generated password is e-mailed. No administrator approval is required; the manual queue in `/admin` → “Registration requests” is kept only for requests created before this option was enabled.
+An employee sends `/join` to the bot, chooses a username, enters their name and a work e-mail, confirms a 6-digit code sent to that address, then **picks the workspace** they will work in from the list — the account is created immediately with the role “user” and the generated password is e-mailed, no administrator approval needed.
+
+If the workspace does not exist yet (a new lab group, for example), the employee sends its name instead of a number: the request goes to `/admin` → “Registration requests”, where an administrator creates the workspace (the name is pre-filled) and approves the request in one click — the account is created in that workspace and the password is e-mailed.
 
 Configure it in `/admin` → “Registration via Telegram”:
 

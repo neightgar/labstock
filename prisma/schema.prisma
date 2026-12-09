@@ -348,6 +348,7 @@ model RegistrationRequest {
   username            String
   displayName         String    @map("display_name")
   email               String
+  requestedWorkspace  String?   @map("requested_workspace")
   language            String    @default("ru")
   status              String    @default("EMAIL_PENDING") // EMAIL_PENDING | PENDING | APPROVED | REJECTED | CANCELLED
   emailCodeHash       String?   @map("email_code_hash")

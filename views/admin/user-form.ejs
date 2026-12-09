@@ -76,6 +76,14 @@
         </div>
       </label>
 
+      <div>
+        <label class="checkbox-label">
+          <input type="checkbox" name="notifyBot" value="1" <%= user?.notifyBot ? 'checked' : '' %>>
+          <span><%= t('admin.users.notifyBot') %></span>
+        </label>
+        <span class="field-hint" style="display:block;margin-top:4px"><%= t('admin.users.notifyBotHint') %></span>
+      </div>
+
       <!-- Workspace assignment (only for non-admin users) -->
       <div id="wsFieldWrap">
         <div class="field-label" style="margin-bottom:8px"><%= t('admin.workspace.assignLabel') %></div>

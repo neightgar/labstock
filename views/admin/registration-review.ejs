@@ -59,6 +59,12 @@
       <%= t('admin.registration.status') %>:
       <span class="status-badge <%= badgeClass %>"><%= request.status %></span>
     </div>
+    <% if (request.requestedWorkspace) { %>
+      <div>
+        <%= t('admin.registration.requestedWorkspace') %>:
+        <strong><%= request.requestedWorkspace %></strong>
+      </div>
+    <% } %>
     <% if (request.rejectReason) { %>
       <div><%= t('admin.registration.rejectReason') %>: <%= request.rejectReason %></div>
     <% } %>
@@ -96,6 +102,14 @@
           <% }); %>
         </div>
         <span class="field-hint"><%= t('admin.registration.workspacesHint') %></span>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="newWorkspaceName"><%= t('admin.registration.createWorkspace') %></label>
+        <input type="text" id="newWorkspaceName" name="newWorkspaceName" class="form-input"
+               value="<%= request.requestedWorkspace || '' %>"
+               placeholder="<%= t('admin.registration.createWorkspacePlaceholder') %>">
+        <span class="field-hint"><%= t('admin.registration.createWorkspaceHint') %></span>
       </div>
 
       <div>

@@ -187,6 +187,7 @@ router.post("/users", async (req, res) => {
       passwordHash,
       role:     finalRole,
       language: ["ru", "en"].includes(language) ? language : "ru",
+      notifyBot: req.body.notifyBot === "1" || req.body.notifyBot === "on",
     },
   });
 
@@ -227,6 +228,9 @@ router.post("/users/:id/update", async (req, res) => {
   if (displayName?.trim()) data.displayName = displayName.trim();
   if (["admin", "user"].includes(role))    data.role     = role;
   if (["ru", "en"].includes(language))     data.language = language;
+
+  // The user form always submits this checkbox, so an absent value means "off"
+  data.notifyBot = req.body.notifyBot === "1" || req.body.notifyBot === "on";
 
   await prisma.user.update({ where: { id }, data });
 
@@ -516,9 +520,10 @@ router.post("/registrations/:id/approve", async (req, res) => {
   const workspaces = await prisma.workspace.findMany({ orderBy: { nameRu: "asc" } });
 
   const result = await registrationSvc.approve(id, req.user.id, {
-    role:         req.body.role,
-    workspaceIds: req.body.workspaceIds || [],
-    password:     req.body.password || "",
+    role:            req.body.role,
+    workspaceIds:    req.body.workspaceIds || [],
+    password:        req.body.password || "",
+    newWorkspaceName: req.body.newWorkspaceName || null,
   });
 
   const request = await registrationSvc.getRequestById(id);
@@ -526,7 +531,9 @@ router.post("/registrations/:id/approve", async (req, res) => {
   if (!result.ok) {
     const key = result.error === "username_taken"
       ? "admin.registration.errUsernameTaken"
-      : "admin.registration.notPending";
+      : result.error === "workspace_required" || result.error === "bad_workspace"
+        ? "admin.registration.errWorkspaceRequired"
+        : "admin.registration.notPending";
 
     return res.status(400).render("admin/registration-review", {
       request, workspaces, result: null, error: res.locals.t(key),

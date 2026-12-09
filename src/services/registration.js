@@ -292,6 +292,43 @@ async function notifyAdmins(request) {
   }
 }
 
+/**
+ * The registrant needs a workspace that does not exist yet: remember the
+ * requested name and ask the administrators to create it.
+ */
+async function requestWorkspace(requestId, name) {
+  const request = await prisma.registrationRequest.findUnique({ where: { id: requestId } });
+  if (!request || request.status !== "PENDING" || !request.verifiedAt) {
+    return { ok: false, error: "not_pending" };
+  }
+
+  const value = String(name || "").trim().slice(0, 64);
+  if (value.length < 2) return { ok: false, error: "bad_workspace" };
+
+  const updated = await prisma.registrationRequest.update({
+    where: { id: request.id },
+    data: { requestedWorkspace: value },
+  });
+
+  const admins = await prisma.user.findMany({
+    where: { role: "admin", telegramChatId: { not: null } },
+    select: { telegramChatId: true, language: true },
+  });
+
+  for (const admin of admins) {
+    await sendTelegramMessage(
+      admin.telegramChatId,
+      bt(admin.language || "ru", "bot.reg.adminWorkspaceRequest", {
+        username:  updated.username,
+        email:     updated.email,
+        workspace: value,
+      }),
+    );
+  }
+
+  return { ok: true, request: updated };
+}
+
 /** Inform administrators that an account was created automatically after verification. */
 async function notifyAdminsCreated(user, request, workspace = null) {
   const admins = await prisma.user.findMany({
@@ -440,15 +477,53 @@ async function activateAccount(request, { adminId = null, role = "user", workspa
   return { ok: true, user, request: updated, password: plainPassword, mailSent };
 }
 
-/** Approve: create the user, assign workspaces, send credentials by e-mail. */
-async function approve(requestId, adminId, { role = "user", workspaceIds = [], password = "" } = {}) {
+/**
+ * Approve: create the user, assign workspaces (or a newly created one) and
+ * send the credentials by e-mail.
+ */
+async function approve(requestId, adminId, {
+  role = "user",
+  workspaceIds = [],
+  password = "",
+  newWorkspaceName = null,
+} = {}) {
   const request = await prisma.registrationRequest.findUnique({ where: { id: requestId } });
   if (!request || request.status !== "PENDING") return { ok: false, error: "not_pending" };
 
   const existing = await prisma.user.findUnique({ where: { username: request.username } });
   if (existing) return { ok: false, error: "username_taken" };
 
-  return activateAccount(request, { adminId, role, workspaceIds, password });
+  const finalRole = role === "admin" ? "admin" : "user";
+  const ids = (Array.isArray(workspaceIds) ? workspaceIds : [workspaceIds])
+    .map(Number)
+    .filter((id) => Number.isInteger(id) && id > 0);
+
+  let createdWorkspace = null;
+
+  if (String(newWorkspaceName || "").trim()) {
+    const resolved = await resolveRegistrationWorkspace({ newWorkspaceName });
+    if (!resolved.ok) return resolved;
+    createdWorkspace = resolved.workspace;
+  } else if (finalRole !== "admin" && ids.length === 0) {
+    return { ok: false, error: "workspace_required" };
+  }
+
+  const result = await activateAccount(request, {
+    adminId,
+    role: finalRole,
+    workspaceIds: createdWorkspace ? [createdWorkspace.id] : ids,
+    password,
+  });
+
+  if (createdWorkspace) {
+    await logAudit(adminId, "workspace", createdWorkspace.id, "CREATE", {
+      nameRu: createdWorkspace.nameRu,
+      requestId: request.id,
+      source: "registration_approval",
+    });
+  }
+
+  return { ...result, workspace: createdWorkspace };
 }
 
 /** Reject the request and tell the requester in Telegram. */
@@ -493,6 +568,7 @@ module.exports = {
   startRequest,
   confirmCode,
   completeRegistration,
+  requestWorkspace,
   approve,
   reject,
   generatePassword,

@@ -15,6 +15,7 @@ const { getSetting, setSetting } = require("./settings");
 const IMAGE_NAME = process.env.DOCKER_IMAGE || "ghcr.io/neightgar/labstock";
 const TAG = process.env.DOCKER_TAG || "latest";
 const REPOSITORY = process.env.UPDATE_REPO || "neightgar/labstock"; // GitHub owner/repo
+const GITHUB_TOKEN = (process.env.GITHUB_TOKEN || "").trim(); // optional, raises the API rate limit
 const REQUEST_TIMEOUT_MS = 10000;
 
 const KEYS = {
@@ -98,11 +99,15 @@ function isNewer(latest, current) {
 
 /** Highest semver among the repository tags; null when there are none. */
 async function getLatestRelease() {
+  const headers = {
+    Accept: "application/vnd.github+json",
+    "User-Agent": "LabStock-UpdateCheck",
+  };
+  // Anonymous GitHub API is limited to 60 requests/hour per IP
+  if (GITHUB_TOKEN) headers.Authorization = `Bearer ${GITHUB_TOKEN}`;
+
   const res = await fetch(`https://api.github.com/repos/${REPOSITORY}/tags?per_page=50`, {
-    headers: {
-      Accept: "application/vnd.github+json",
-      "User-Agent": "LabStock-UpdateCheck",
-    },
+    headers,
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
   if (!res.ok) throw new Error(`GitHub request failed with HTTP ${res.status}`);

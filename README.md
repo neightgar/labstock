@@ -238,6 +238,7 @@ All configuration is done via environment variables (`.env`):
 - To apply an update: `docker compose pull && docker compose up -d` (or Container Manager → project → Update). Watchtower can be enabled by uncommenting the block in `docker-compose.yml`.
 - The container does not update itself: it runs as an unprivileged user without access to the Docker socket.
 - Version comparison uses `version` from `package.json` against git tags like `v1.2.0`, so bump the version when you tag a release.
+- The GitHub check uses the anonymous API (60 requests/hour per IP). If a 403 appears in the update status, set `GITHUB_TOKEN` (read-only token) to raise the limit.
 
 ---
 

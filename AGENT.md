@@ -114,7 +114,7 @@ Before writing a file from scratch, check if an analog exists in `~/Projects/hom
 
 ## Updates
 
-* `src/services/updates.js` compares the GHCR image digest and the newest git tag with `package.json` version; results live in the `settings` table (`LATEST_IMAGE_DIGEST`, `LATEST_VERSION`, `LAST_UPDATE_CHECK`, `UPDATE_AVAILABLE`, `LAST_UPDATE_ERROR`)
+* `src/services/updates.js` compares the GHCR image digest and the newest git tag with `package.json` version; results live in the `settings` table (`LATEST_IMAGE_DIGEST`, `LATEST_VERSION`, `LAST_UPDATE_CHECK`, `UPDATE_AVAILABLE`, `LAST_UPDATE_ERROR`). Set `GITHUB_TOKEN` to avoid the anonymous 60 req/hour limit.
 * `src/jobs/checkUpdates.js` runs the check on startup and by cron (`UPDATE_CHECK_INTERVAL`, default `0 6 * * *`)
 * Admins see the state in `/admin` (block “Updates”) and can force a check via `POST /admin/check-updates`
 * The app never updates the container itself — it has no Docker socket; updates are `docker compose pull && docker compose up -d`, Container Manager or Watchtower

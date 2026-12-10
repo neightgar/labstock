@@ -90,7 +90,7 @@ async function sendTelegramMessage(chatId, text, options = {}) {
  * Configure the bot menu button — the icon next to the message field.
  * Type "commands" opens the published command list (see setTelegramCommands).
  */
-async function setTelegramMenuButton({ chatId = null, type = "commands" } = {}) {
+async function setTelegramMenuButton({ chatId = null, type = "default" } = {}) {
   const token = await getSetting("BOT_TOKEN");
   if (!token) return false;
 

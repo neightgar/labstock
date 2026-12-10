@@ -5,7 +5,7 @@
  * administrators additionally get /users. Command lists are published per chat
  * so a regular user never sees admin commands.
  */
-const { setTelegramCommands } = require("./telegram");
+const { setTelegramCommands, setTelegramMenuButton } = require("./telegram");
 const { bt } = require("./botI18n");
 const prisma = require("../utils/prisma");
 
@@ -27,14 +27,21 @@ function commandsFor(lang, isAdmin) {
 async function syncChatCommands(chatId, user = {}) {
   if (!chatId) return false;
 
-  return setTelegramCommands(
+  const result = await setTelegramCommands(
     commandsFor(user.language || "ru", user.role === "admin"),
     { chatId },
   );
+
+  // The menu button opens this list
+  await setTelegramMenuButton({ chatId });
+  return result;
 }
 
 /** Default scope (/join only) + the list of every linked account. */
 async function syncAllCommands() {
+  // Menu button for every chat — unlinked users see only /join inside it
+  await setTelegramMenuButton();
+
   await setTelegramCommands([{ command: "join", description: bt("ru", "bot.cmd.join") }], { languageCode: "ru" });
   await setTelegramCommands([{ command: "join", description: bt("en", "bot.cmd.join") }], { languageCode: "en" });
 
@@ -47,6 +54,7 @@ async function syncAllCommands() {
     await setTelegramCommands(commandsFor(user.language || "ru", user.role === "admin"), {
       chatId: user.telegramChatId,
     });
+    await setTelegramMenuButton({ chatId: user.telegramChatId });
   }
 
   return users.length;

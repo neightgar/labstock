@@ -135,6 +135,7 @@ Before writing a file from scratch, check if an analog exists in `~/Projects/hom
 * Command lists are published per chat in `src/services/botCommands.js`: the default scope exposes `/join` only, linked chats get the role-specific list (`/users` for admins). They are re-published on bot start, after `/link`, after registration approval and after a role/language change in `/admin`.
 * Wizard state lives in `menuStates` (10 min TTL); `/cancel` closes it. Admins create employees from the bot with a generated password (shown once) and delete users — workspace memberships are removed first, because they block the user FK.
 * Bot user/inventory actions write AuditLog with `source: "telegram_bot"`.
+* The bot menu button (the icon next to the message field) is configured with `setChatMenuButton({ type: "commands" })` — `syncAllCommands()` sets the default and per-chat buttons, `syncChatCommands()` refreshes the chat one. Telegram cannot run a hidden command from that button, so it opens the native command list where “Меню” (`/menu`) leads to the button panel.
 
 ## Self-Registration (Telegram)
 
@@ -165,7 +166,7 @@ Before writing a file from scratch, check if an analog exists in `~/Projects/hom
 
 * Session cookies: httpOnly, SameSite (default `lax`), Secure via `SESSION_COOKIE_SECURE` (`auto` follows the proxy scheme)
 * CSRF: same-origin Origin/Referer check for POST/PUT/PATCH/DELETE (`src/middleware/csrf.js`); `/api/*` is exempt and relies on the API key
-* REST API: `X-API-Key` header (per-user key generated in `/profile`) or an active browser session
+* REST API: `X-API-Key` header or an active browser session. Keys are administrator-only: `POST /profile/api-key` is guarded, `apiAuth` rejects keys of non-admin accounts, and the key card is hidden in the profile of regular users
 * Workspace isolation lives in services (`wsWhere` / `assertAccess`) and applies to trash restore/force-delete too
 * Self-registration never creates accounts by itself: a verified e-mail, an allowed domain and an administrator decision are required (`src/services/registration.js`)
 * Every CUD operation (inventory, orders, protocols, users, workspaces, reference tables) writes to AuditLog

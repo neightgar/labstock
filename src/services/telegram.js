@@ -86,4 +86,41 @@ async function sendTelegramMessage(chatId, text, options = {}) {
   }
 }
 
-module.exports = { sendTelegramMessage, setTelegramCommands, splitMessage, MAX_MESSAGE_LENGTH };
+/**
+ * Configure the bot menu button — the icon next to the message field.
+ * Type "commands" opens the published command list (see setTelegramCommands).
+ */
+async function setTelegramMenuButton({ chatId = null, type = "commands" } = {}) {
+  const token = await getSetting("BOT_TOKEN");
+  if (!token) return false;
+
+  const payload = { menu_button: { type } };
+  if (chatId) {
+    payload.chat_id = /^-?\d+$/.test(String(chatId)) ? Number(chatId) : String(chatId);
+  }
+
+  try {
+    const response = await fetch(`https://api.telegram.org/bot${token}/setChatMenuButton`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+
+    if (!response.ok) {
+      console.error(`[Telegram] setChatMenuButton error: ${response.status} ${await response.text()}`);
+      return false;
+    }
+    return true;
+  } catch (error) {
+    console.error("[Telegram] setChatMenuButton failed:", error);
+    return false;
+  }
+}
+
+module.exports = {
+  sendTelegramMessage,
+  setTelegramCommands,
+  setTelegramMenuButton,
+  splitMessage,
+  MAX_MESSAGE_LENGTH,
+};

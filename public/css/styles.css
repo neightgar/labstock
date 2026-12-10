@@ -845,6 +845,18 @@ textarea.form-input { resize: vertical; min-height: 64px; }
   accent-color: var(--accent);
 }
 
+.checkbox-label-strong {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.field-hint {
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
 .confirm-body {
   padding: 20px 22px 22px;
   text-align: center;

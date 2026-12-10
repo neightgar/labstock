@@ -32,6 +32,14 @@ async function apiAuth(req, res, next) {
         error: { code: "INVALID_API_KEY", message: "Invalid API key" },
       });
     }
+
+    // API keys exist for administrators only (they unlock every workspace)
+    if (user.role !== "admin") {
+      return res.status(403).json({
+        success: false,
+        error: { code: "API_KEY_ADMIN_ONLY", message: "API keys are available to administrators only" },
+      });
+    }
   }
 
   // 2. Try active session

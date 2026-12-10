@@ -128,6 +128,14 @@ router.get("/profile", async (req, res) => {
 router.post("/profile/api-key", async (req, res) => {
   if (!req.user) return res.redirect("/login");
 
+  // The API key grants access to every workspace, so only administrators may hold one
+  if (req.user.role !== "admin") {
+    return res.status(403).render("error", {
+      code: 403,
+      message: res.locals.t("error.403"),
+    });
+  }
+
   const apiKey = "mrb_" + crypto.randomBytes(32).toString("hex");
   await prisma.user.update({
     where: { id: req.user.id },

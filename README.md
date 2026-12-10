@@ -257,8 +257,8 @@ All configuration is done via environment variables (`.env`):
 ## REST API
 
 - **Swagger UI:** `http://your-host/api/v1/docs` (`/api/docs` redirects there)
-- **Authentication:** `X-API-Key` request header
-- **API Key:** generate in your profile at `/profile`
+- **Authentication:** `X-API-Key` request header or an active browser session
+- **API Key:** administrators only — generate it at `/profile` → “REST API key”. The key acts with administrator rights across all workspaces, so regular users do not have one
 
 All endpoints support filtering, sorting, and pagination. See Swagger for the full schema.
 

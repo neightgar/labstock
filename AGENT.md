@@ -159,6 +159,7 @@ Before writing a file from scratch, check if an analog exists in `~/Projects/hom
 
 * Must run both locally without Docker and inside Docker without code changes
 * Base image is Node.js 22 LTS (`ARG NODE_VERSION` in the Dockerfile allows an override)
+* Use `COPY --chown=node:node`; never `chown -R /app` after copying `node_modules` — overlayfs copies the whole tree into another layer and doubles the image size (~770 MB → ~400 MB)
 * Data persists via volumes: /app/data, /app/uploads, /app/backups
 * No hardcoded secrets — use `.env` or Portainer env vars
 * Synology NAS paths: `/volume1/docker/labstock/`

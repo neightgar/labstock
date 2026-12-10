@@ -277,7 +277,7 @@ Per-user options (low stock, expiring items, overdue deliveries, quiet hours) ar
 
 **Buttons instead of commands.** A linked account gets a persistent menu: **Search, Add, Edit, Orders, Summary, Help** — administrators additionally get **Users** (list / create / delete employees). An unlinked chat sees only the **/join** button, so a newcomer can only register. `/menu` reopens the menu, `/cancel` closes an open wizard.
 
-The blue command-menu button (left of the input) is **hidden by default** (`BOT_COMMAND_MENU=false`): it duplicates the persistent reply keyboard. Set `BOT_COMMAND_MENU=true` to publish the Telegram command list and show that button again. The keyboard show/hide icon on the right is a Telegram client control; the bot cannot pin it through the Bot API. Use **✕ Hide menu** in the reply keyboard to collapse the panel — `/menu` or `/start` brings it back.
+The blue command-menu button (left of the input) is **hidden by default** (`BOT_COMMAND_MENU=false`): it duplicates the persistent reply keyboard. Set `BOT_COMMAND_MENU=true` to publish the Telegram command list and show that button again. The keyboard is sent without `is_persistent`, so Telegram keeps its native keyboard toggle icon: it expands and collapses the panel (the same behaviour as home-apothecary). The **✕ Hide menu** button remains as an alternative; `/menu` or `/start` brings the keyboard back.
 
 If `APP_URL` is configured, bot replies and daily digests contain direct links to item cards in the Web UI.
 

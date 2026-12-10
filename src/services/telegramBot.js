@@ -649,7 +649,8 @@ function replyKeyboard(rows) {
   return {
     keyboard: rows.map((row) => row.map((label) => ({ text: label }))),
     resize_keyboard: true,
-    is_persistent: true,
+    // Do not set `is_persistent`: Telegram then keeps its keyboard toggle icon
+    // available, so the panel can be expanded and collapsed, like home-apothecary.
   };
 }
 

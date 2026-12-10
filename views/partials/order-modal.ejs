@@ -100,6 +100,12 @@
       </div>
 
       <div class="form-group">
+        <label class="form-label" for="om-comment"><%= t('orders.field.comment') %></label>
+        <textarea id="om-comment" name="comment" class="form-input" rows="2" maxlength="2000"
+                  placeholder="<%= t('orders.field.commentPlaceholder') %>"></textarea>
+      </div>
+
+      <div class="form-group">
         <label class="checkbox-label">
           <input type="checkbox" id="om-notifyOnOverdue" name="notifyOnOverdue" disabled>
           <span><%= t('orders.field.notifyOnOverdue') %></span>
@@ -165,6 +171,15 @@
 
   function esc(s) {
     return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  function escAttr(s) {
+    return esc(s).replace(/"/g, '&quot;');
+  }
+
+  function shortText(value, max) {
+    var text = String(value || '');
+    return text.length > max ? text.slice(0, max) + '…' : text;
   }
 
   function toast(msg, type) {
@@ -272,6 +287,7 @@
     document.getElementById('om-supplier').value              = data.supplier              || '';
     document.getElementById('om-supplierCatalogNumber').value = data.supplierCatalogNumber || '';
     document.getElementById('om-invoiceNumber').value         = data.invoiceNumber         || '';
+    document.getElementById('om-comment').value               = data.comment               || '';
 
     var dd = data.deliveryDate ? String(data.deliveryDate).slice(0, 10) : '';
     document.getElementById('om-deliveryDate').value = dd;
@@ -391,6 +407,9 @@
       '<div class="cell-name">' + esc(item.nameRu) + '</div>' +
       (item.nameEn && item.nameEn !== item.nameRu
         ? '<div class="cell-sub">' + esc(item.nameEn) + '</div>'
+        : '') +
+      (item.comment
+        ? '<div class="cell-sub" title="' + escAttr(item.comment) + '">💬 ' + esc(shortText(item.comment, 60)) + '</div>'
         : '');
 
     cells[3].className = 'cell-mono';

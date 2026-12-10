@@ -68,6 +68,7 @@ function buildPayload(body) {
   data.supplier              = body.supplier?.trim()              || null;
   data.supplierCatalogNumber = body.supplierCatalogNumber?.trim() || null;
   data.invoiceNumber         = body.invoiceNumber?.trim()         || null;
+  data.comment               = String(body.comment || "").trim().slice(0, 2000) || null;
   data.deliveryDate          = body.deliveryDate ? new Date(body.deliveryDate) : null;
   data.notifyOnOverdue       = body.notifyOnOverdue === "on" || body.notifyOnOverdue === true;
   data.entityType            = body.entityType?.trim()            || "manual";

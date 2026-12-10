@@ -134,6 +134,9 @@
           <% if (item.nameEn && item.nameEn !== item.nameRu) { %>
             <div class="cell-sub"><%= item.nameEn %></div>
           <% } %>
+          <% if (item.comment) { %>
+            <div class="cell-sub" title="<%= item.comment %>">💬 <%= item.comment.length > 60 ? item.comment.slice(0, 60) + '…' : item.comment %></div>
+          <% } %>
         </td>
         <td>
           <span class="status-badge <%= isReceived ? 'status-decommissioned' : 'status-working' %>">

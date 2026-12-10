@@ -248,6 +248,8 @@
   "orders.field.deliveryDate":          "Delivery date",
   "orders.field.notifyOnOverdue":       "Notify if delivery is overdue",
   "orders.field.invoiceNumber":         "Invoice",
+  "orders.field.comment":               "Comment",
+  "orders.field.commentPlaceholder":    "Note for this order (optional)",
   "orders.field.invoiceFile":           "Invoice PDF",
   "orders.field.invoiceFileHint":       "A file with the same name is reused — linked, not copied",
   "orders.col.name":               "Name",

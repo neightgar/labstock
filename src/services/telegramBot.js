@@ -1624,7 +1624,7 @@ async function handleOrders(chatId, user, lang) {
     where,
     select: {
       nameRu: true, nameEn: true, quantity: true, unit: true,
-      supplier: true, invoiceNumber: true, workspaceId: true,
+      supplier: true, invoiceNumber: true, comment: true, workspaceId: true,
     },
     orderBy: { createdAt: "asc" },
     take: MAX_LIST_ITEMS + 1,
@@ -1642,6 +1642,7 @@ async function handleOrders(chatId, user, lang) {
     const parts = [`\u2014 ${getName(item, lang)}: ${item.quantity} ${item.unit}`];
     if (item.supplier) parts.push(item.supplier);
     if (item.invoiceNumber) parts.push(`№${item.invoiceNumber}`);
+    if (item.comment) parts.push(`\u{1F4AC} ${String(item.comment).slice(0, 40)}`);
     return parts.join(" \u00B7 ");
   };
 

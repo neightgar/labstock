@@ -169,6 +169,7 @@ model OrderItem {
   supplier              String?
   supplierCatalogNumber String?   @map("supplier_catalog_number")
   invoiceNumber         String?   @map("invoice_number")
+  comment               String?
   status                OrderStatus @default(ACTIVE)
   deliveryDate          DateTime? @map("delivery_date")
   notifyOnOverdue       Boolean   @default(false) @map("notify_on_overdue")

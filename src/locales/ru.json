@@ -248,6 +248,8 @@
   "orders.field.deliveryDate":          "Дата поставки",
   "orders.field.notifyOnOverdue":       "Уведомить если срок поставки истёк",
   "orders.field.invoiceNumber":         "Счет",
+  "orders.field.comment":               "Комментарий",
+  "orders.field.commentPlaceholder":    "Заметка к заказу (необязательно)",
   "orders.field.invoiceFile":           "PDF счёта",
   "orders.field.invoiceFileHint":       "Файл с тем же названием переиспользуется — создаётся ссылка, а не копия",
   "orders.col.name":               "Название",

@@ -112,6 +112,7 @@ Before writing a file from scratch, check if an analog exists in `~/Projects/hom
 * “Received” keeps the record in the database; “Delete” removes it permanently (with its attachments)
 * Pressing «Заказать» in a received order creates a new `ACTIVE` order instead of editing history
 * Invoice PDFs are stored in `/uploads` and linked through `Attachment` (`entityType = "order_item"`); the same file name is stored once and shared between orders — a file is unlinked only when no record references it
+* `OrderItem.comment` is a free-form note (max 2000 chars) edited in the order card; it is shown truncated under the name in the list, in the Telegram `/orders` output and in the XLSX export
 
 ## Updates
 

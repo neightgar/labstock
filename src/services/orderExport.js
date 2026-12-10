@@ -16,6 +16,7 @@ async function exportToXlsx(items) {
     { header: "Счет",                     key: "invoiceNumber",         width: 16 },
     { header: "Статус",                   key: "status",                width: 12 },
     { header: "Дата поставки",            key: "deliveryDate",          width: 16 },
+    { header: "Комментарий",              key: "comment",               width: 40 },
   ];
 
   const headerRow = ws.getRow(1);
@@ -43,6 +44,7 @@ async function exportToXlsx(items) {
       invoiceNumber:         item.invoiceNumber         || "",
       status:                item.status === "RECEIVED" ? "Получен" : "Актуальный",
       deliveryDate:          item.deliveryDate ? new Date(item.deliveryDate).toISOString().slice(0, 10) : "",
+      comment:               item.comment || "",
     });
   });
 

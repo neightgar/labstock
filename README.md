@@ -13,7 +13,7 @@
 - **Reagents, consumables, equipment** — full inventory management with filters, pagination, and XLSX import/export
 - **Soft delete & trash bin** — records are never permanently lost unless you choose
 - **Protocols (SOP)** — rich-text editor (Quill) with version history
-- **Order list** — active/received statuses, invoice number with shared PDF attachments, search and Excel export
+- **Order list** — active/received statuses, invoice number with shared PDF attachments, free-form comments, search and Excel export
 - **Workspaces** — isolate data between lab groups; admin sees all, users see their workspace
 - **Roles** — administrator and regular user
 - **Full-text search** — global FTS5 search across all entity types

@@ -49,6 +49,7 @@ function buildPayload(body) {
   d.supplier              = body.supplier?.toString().trim()              || null;
   d.supplierCatalogNumber = body.supplierCatalogNumber?.toString().trim() || null;
   d.invoiceNumber         = body.invoiceNumber?.toString().trim()         || null;
+  d.comment               = body.comment?.toString().trim().slice(0, 2000) || null;
   d.deliveryDate          = body.deliveryDate ? new Date(body.deliveryDate) : null;
   d.notifyOnOverdue       = body.notifyOnOverdue === true || body.notifyOnOverdue === "true";
 
@@ -117,6 +118,7 @@ router.get("/", async (req, res, next) => {
  *               supplier:      { type: string }
  *               supplierCatalogNumber: { type: string }
  *               invoiceNumber: { type: string }
+ *               comment:       { type: string, maxLength: 2000 }
  *               deliveryDate:  { type: string, format: date }
  *               notifyOnOverdue: { type: boolean }
  *     responses:

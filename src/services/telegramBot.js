@@ -627,7 +627,7 @@ const MENU_LABELS = [
   "join", "search", "add", "addReagent", "addConsumable", "edit",
   "orders", "ordersActive", "ordersNew", "stats", "users",
   "usersList", "usersAdd", "usersDelete", "usersRoleUser", "usersRoleAdmin",
-  "help", "back",
+  "help", "back", "hide",
 ];
 
 const menuStates = new Map(); // chatId -> { step, lang, data, timer }
@@ -664,6 +664,7 @@ function mainKeyboard(lang, isAdmin) {
     [bt(lang, "bot.menu.stats"),  bt(lang, "bot.menu.help")],
   ];
   if (isAdmin) rows.push([bt(lang, "bot.menu.users")]);
+  rows.push([bt(lang, "bot.menu.hide")]);
   return replyKeyboard(rows);
 }
 
@@ -984,6 +985,14 @@ async function handleMenuAction(action, chatId, user, lang) {
     case "back":
       clearMenuState(chatId);
       await handleMenu(chatId, user, lang);
+      return true;
+
+    case "hide":
+      clearMenuState(chatId);
+      clearEditSession(chatId);
+      await sendTelegramMessage(chatId, bt(lang, "bot.menu.hidden"), {
+        reply_markup: { remove_keyboard: true },
+      });
       return true;
 
     case "search":

@@ -479,6 +479,8 @@
   "bot.menu.timeout": "The menu was closed due to inactivity. Open it again with /menu.",
   "bot.menu.cancelled": "Action cancelled.",
   "bot.menu.back": "⬅️ Back",
+  "bot.menu.hide": "✕ Hide menu",
+  "bot.menu.hidden": "Menu hidden. Open it again with /menu.",
   "bot.menu.join": "🚪 Registration",
   "bot.menu.search": "🔍 Search",
   "bot.menu.searchPrompt": "Send a search query (name, CAS, supplier, catalog no.):",

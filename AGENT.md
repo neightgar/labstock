@@ -147,7 +147,7 @@ Before writing a file from scratch, check if an analog exists in `~/Projects/hom
 * Spam protection: `REG_ENABLED` switch, `REG_EMAIL_DOMAINS` allowlist (comma-separated, empty = any domain), e-mail verification, one active request per chat, 3 codes/hour, 5 code attempts, 10-minute TTL, manual admin approval
 * SMTP settings (`SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`) live in the `settings` table and are edited in `/admin` → “Registration via Telegram”; the password is write-only (empty field keeps the stored value) and `POST /admin/registration/test` sends a test e-mail
 * `src/services/mailer.js` is the only module that talks to nodemailer; `sendMail` throws when SMTP is not configured, so registration is blocked until an admin sets it up
-* Approval creates the user, assigns workspaces, links `telegramChatId`, e-mails the password (shown once in the UI if delivery fails) and writes audit `CREATE` with `source: "telegram_registration"`; rejection writes `REGISTRATION_REJECTED`
+* Approval creates the user, assigns workspaces, links `telegramChatId`, sends the password both to the bot chat and by e-mail (the UI shows it once if delivery fails) and writes audit `CREATE` with `source: "telegram_registration"`; rejection writes `REGISTRATION_REJECTED`
 
 ## Error Handling
 
@@ -170,7 +170,7 @@ Before writing a file from scratch, check if an analog exists in `~/Projects/hom
 * CSRF: same-origin Origin/Referer check for POST/PUT/PATCH/DELETE (`src/middleware/csrf.js`); `/api/*` is exempt and relies on the API key
 * REST API: `X-API-Key` header or an active browser session. Keys are administrator-only: `POST /profile/api-key` is guarded, `apiAuth` rejects keys of non-admin accounts, and the key card is hidden in the profile of regular users
 * Workspace isolation lives in services (`wsWhere` / `assertAccess`) and applies to trash restore/force-delete too
-* Self-registration never creates accounts by itself: a verified e-mail, an allowed domain and an administrator decision are required (`src/services/registration.js`)
+* Self-registration requires a verified e-mail and an allowed domain; when self-registration is enabled the account is created immediately after the workspace choice, otherwise an administrator approves the request (`src/services/registration.js`)
 * Every CUD operation (inventory, orders, protocols, users, workspaces, reference tables) writes to AuditLog
 
 ## Git & Release Workflow

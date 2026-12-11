@@ -267,8 +267,9 @@ async function finishWorkspaceChoice(chatId, lang, requestId, choice) {
   }
 
   userStates.delete(String(chatId));
-  await sendTelegramMessage(chatId, bt(lang, "bot.reg.created", {
+  await sendTelegramMessage(chatId, bt(lang, result.mailSent ? "bot.reg.created" : "bot.reg.createdNoMail", {
     username:  result.user.username,
+    password:  result.password,
     email:     result.request.email,
     workspace: wsName(result.workspace, lang),
   }));

@@ -302,9 +302,9 @@ If `APP_URL` is configured, bot replies and daily digests contain direct links t
 
 ### Self-registration
 
-An employee sends `/join` to the bot, chooses a username, enters their name and a work e-mail, confirms a 6-digit code sent to that address, then **picks the workspace** they will work in from the list — the account is created immediately with the role “user” and the generated password is e-mailed, no administrator approval needed.
+An employee sends `/join` to the bot, chooses a username, enters their name and a work e-mail, confirms a 6-digit code sent to that address, then **picks the workspace** they will work in from the list — the account is created immediately with the role “user” and the generated password arrives **in the same Telegram chat and by e-mail**, no administrator approval needed.
 
-If the workspace does not exist yet (a new lab group, for example), the employee sends its name instead of a number: the request goes to `/admin` → “Registration requests”, where an administrator creates the workspace (the name is pre-filled) and approves the request in one click — the account is created in that workspace and the password is e-mailed.
+If the workspace does not exist yet (a new lab group, for example), the employee sends its name instead of a number: the request goes to `/admin` → “Registration requests”, where an administrator creates the workspace (the name is pre-filled) and approves the request in one click — the account is created in that workspace and the password arrives in the bot chat and by e-mail.
 
 Configure it in `/admin` → “Registration via Telegram”:
 

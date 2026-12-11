@@ -456,10 +456,13 @@ async function activateAccount(request, { adminId = null, role = "user", workspa
   }
 
   if (notifyUser) {
+    // The password is delivered twice: by e-mail and in Telegram. Only the
+    // bcrypt hash is stored, so this plaintext exists just for this message.
     await sendTelegramMessage(
       request.telegramChatId,
       bt(request.language || "ru", mailSent ? "bot.reg.approvedTg" : "bot.reg.approvedTgNoMail", {
         username: user.username,
+        password: plainPassword,
       }),
     );
   }
@@ -479,7 +482,7 @@ async function activateAccount(request, { adminId = null, role = "user", workspa
 
 /**
  * Approve: create the user, assign workspaces (or a newly created one) and
- * send the credentials by e-mail.
+ * send the credentials by e-mail and Telegram.
  */
 async function approve(requestId, adminId, {
   role = "user",

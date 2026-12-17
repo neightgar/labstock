@@ -6,7 +6,7 @@ const svc = require("../services/equipmentService");
 const { exportToXlsx, exportToCsv, exportTemplate } = require("../services/exportService");
 const { importEquipment } = require("../services/importService");
 const { logAudit } = require("../middleware/audit");
-const { upload } = require("../utils/upload");
+const { upload, normalizeFilename } = require("../utils/upload");
 const { generateQr } = require("../services/qrcode");
 
 const router = createRouter();
@@ -156,10 +156,11 @@ router.get("/:id/qr", async (req, res, next) => {
 router.get("/:id", async (req, res, next) => {
   try {
     const id = parseInt(req.params.id);
-    const [item, attachments] = await Promise.all([
+    const [item, rawAttachments] = await Promise.all([
       svc.findById(id, req.user),
       prisma.attachment.findMany({ where: { entityType: "equipment", entityId: id }, orderBy: { uploadedAt: "desc" } }),
     ]);
+    const attachments = rawAttachments.map((att) => ({ ...att, filename: normalizeFilename(att.filename) }));
     if (!item) return res.status(404).render("error", { code: 404, message: res.locals.t("error.404") });
 
     // Generate QR data URL for inline display

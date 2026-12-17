@@ -113,6 +113,8 @@ Before writing a file from scratch, check if an analog exists in `~/Projects/hom
 * Pressing «Заказать» in a received order creates a new `ACTIVE` order instead of editing history
 * Invoice PDFs are stored in `/uploads` and linked through `Attachment` (`entityType = "order_item"`); the same file name is stored once and shared between orders — a file is unlinked only when no record references it
 * `OrderItem.comment` is a free-form note (max 2000 chars) edited in the order card; it is shown truncated under the name in the list, in the Telegram `/orders` output and in the XLSX export
+* `OrderItem.quantity` is a positive integer: enforced in the order card (`step=1` + JS check), web routes, API v1 (`type: integer`) and the Telegram order wizard
+* Uploaded attachments normalize Cyrillic filenames with `normalizeFilename()` (`src/utils/upload.js`), because Busboy decodes multipart names as latin1; existing mojibake names are normalized on read
 
 ## Updates
 
@@ -124,7 +126,7 @@ Before writing a file from scratch, check if an analog exists in `~/Projects/hom
 
 ## Telegram Bot Notes
 
-* Account linking uses a one-time 8-character code from the web profile (`telegramLinkCode` + 15 min TTL). `/link CODE` consumes it; `/unlink` or the admin panel clears `telegramChatId`. Never link by username alone — that allowed account takeover.
+* Account linking uses a one-time 8-character code from the web profile (`telegramLinkCode` + 15 min TTL). `/link CODE` consumes it; `/unlink` or the admin panel clears `telegramChatId`. An administrator-created account can also be linked with `/join` → username → web password (bcrypt compare, max 5 attempts, `source: "telegram_bot_password"`); never link by username alone — that allowed account takeover.
 * `BOT_TOKEN`, `BOT_ACTIVE`, `BOT_NOTIFY_CRON` and `BOT_LAST_UPDATE_ID` live in the `settings` table; the polling offset is persisted so a restart does not replay old messages.
 * The daily digest cron is configurable in `/admin` (default `0 9 * * *`); the job also sends overdue-delivery reminders and respects per-user `notifyLowStock` / `notifyExpiring` / `notifyOrders` plus quiet hours (`notifyQuietFrom`/`notifyQuietTo`, window may cross midnight).
 * Notifications are opt-in on both sides: `BOT_NOTIFY_ENABLED` (admin checkbox “Send scheduled notifications”) switches the whole job off — `startInventoryCheckJob()` does not even schedule it — and every user has `notifyBot` (default `false`, profile checkbox), so `checkInventory` / `checkOverdueOrders` skip everyone who did not opt in.
@@ -140,11 +142,12 @@ Before writing a file from scratch, check if an analog exists in `~/Projects/hom
 
 ## Self-Registration (Telegram)
 
-* Flow: `/join` in the bot → username → display name → work e-mail → 6-digit code by e-mail → workspace choice: a number from the list creates the account immediately, any other text is a **request for a new workspace** (`RegistrationRequest.requestedWorkspace`) that an administrator creates and approves in `/admin`
+* Flow: `/join` in the bot → username → if the login already exists (created by an administrator) ask for the web password and link Telegram; otherwise → display name → work e-mail (prompts show the allowed `REG_EMAIL_DOMAINS`) → 6-digit code by e-mail → workspace choice: a number from the list creates the account immediately, any other text is a **request for a new workspace** (`RegistrationRequest.requestedWorkspace`) that an administrator creates and approves in `/admin`
+* Existing-account linking via `/join` works even when `REG_ENABLED=false`; self-registration availability and SMTP are checked only after a free username is entered
 * Models: `RegistrationRequest` (`src/services/registration.js`); statuses `EMAIL_PENDING` → `PENDING` (verified; waiting for the workspace choice or for an administrator) → `APPROVED` (auto after a list choice with `decidedBy = null`, or by an admin), `REJECTED` / `CANCELLED`; rows are kept for rate limiting
 * `confirmCode()` only verifies the code and returns `needsWorkspace`; `completeRegistration()` assigns an existing workspace and calls `activateAccount()`; `requestWorkspace()` stores the requested name and notifies admins; `approve()` accepts `newWorkspaceName` (creates the workspace, audited as `workspace CREATE`) or `workspaceIds`, and refuses a non-admin account without a workspace (`workspace_required`)
 * The admin user card has the same `notifyBot` opt-in checkbox as the profile (`POST /admin/users`, `POST /admin/users/:id/update` — an absent checkbox means off)
-* Spam protection: `REG_ENABLED` switch, `REG_EMAIL_DOMAINS` allowlist (comma-separated, empty = any domain), e-mail verification, one active request per chat, 3 codes/hour, 5 code attempts, 10-minute TTL, manual admin approval
+* Spam protection: `REG_ENABLED` switch, `REG_EMAIL_DOMAINS` allowlist (comma-separated, empty = any domain, shown in bot prompts), e-mail verification, one active request per chat, 3 codes/hour, 5 code attempts, 10-minute TTL, manual admin approval for requested workspaces
 * SMTP settings (`SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`) live in the `settings` table and are edited in `/admin` → “Registration via Telegram”; the password is write-only (empty field keeps the stored value) and `POST /admin/registration/test` sends a test e-mail
 * `src/services/mailer.js` is the only module that talks to nodemailer; `sendMail` throws when SMTP is not configured, so registration is blocked until an admin sets it up
 * Approval creates the user, assigns workspaces, links `telegramChatId`, sends the password both to the bot chat and by e-mail (the UI shows it once if delivery fails) and writes audit `CREATE` with `source: "telegram_registration"`; rejection writes `REGISTRATION_REJECTED`

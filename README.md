@@ -269,13 +269,13 @@ All endpoints support filtering, sorting, and pagination. See Swagger for the fu
 1. Create a bot via [@BotFather](https://t.me/BotFather) and copy the token
 2. Paste the token in `/admin` → Telegram Bot section, enable the bot and save
 3. Set the daily notification schedule (cron, default `0 9 * * *`) in the same section
-4. Each user links the account securely: **/profile → Telegram Notifications → Get linking code**, then sends `/link CODE` to the bot (the code is valid for 15 minutes and shown once). `/unlink` or the admin panel detaches it
+4. Each user links the account securely: **/profile → Telegram Notifications → Get linking code**, then sends `/link CODE` to the bot (the code is valid for 15 minutes and shown once). `/unlink` or the admin panel detaches it. An account created by an administrator can instead be linked with `/join` → username → password (the web password), even when self-registration is disabled.
 
 Per-user options (low stock, expiring items, overdue deliveries, quiet hours) are in the same profile card. The admin panel lists linked accounts, sends a test message and restarts the bot.
 
 **Notifications are opt-in twice.** The administrator enables the schedule with the **“Send scheduled notifications”** checkbox in `/admin`; each user must also tick **“Receive notifications from the Telegram bot”** in their profile (unchecked by default). An administrator can tick the same option per user in `/admin` → user card. Without both, no digests or reminders are ever sent — the schedule checkbox switches the whole job off, the profile checkbox silences one user.
 
-**Buttons instead of commands.** A linked account gets a persistent menu: **Search, Add, Edit, Orders, Summary, Help** — administrators additionally get **Users** (list / create / delete employees). An unlinked chat sees only the **/join** button, so a newcomer can only register. `/menu` reopens the menu, `/cancel` closes an open wizard.
+**Buttons instead of commands.** A linked account gets a persistent menu: **Search, Add, Edit, Orders, Summary, Help** — administrators additionally get **Users** (list / create / delete employees). An unlinked chat sees only the **/join** button: a new employee registers there, while an existing (administrator-created) login is linked by password. `/menu` reopens the menu, `/cancel` closes an open wizard.
 
 The blue command-menu button (left of the input) is **hidden by default** (`BOT_COMMAND_MENU=false`): it duplicates the persistent reply keyboard. Set `BOT_COMMAND_MENU=true` to publish the Telegram command list and show that button again. The keyboard is sent without `is_persistent`, so Telegram keeps its native keyboard toggle icon: it expands and collapses the panel (the same behaviour as home-apothecary). The **✕ Hide menu** button remains as an alternative; `/menu` or `/start` brings the keyboard back.
 
@@ -297,22 +297,22 @@ If `APP_URL` is configured, bot replies and daily digests contain direct links t
 | `/orders` | Active orders with quantities and suppliers |
 | `/stats` | Inventory summary |
 | `/edit` | Change the quantity of a reagent or consumable |
-| `/join` | Self-registration (only when enabled by an administrator) |
+| `/join` | Self-registration or linking an existing account with its password |
 | `/help` | List of commands |
 
 ### Self-registration
 
-An employee sends `/join` to the bot, chooses a username, enters their name and a work e-mail, confirms a 6-digit code sent to that address, then **picks the workspace** they will work in from the list — the account is created immediately with the role “user” and the generated password arrives **in the same Telegram chat and by e-mail**, no administrator approval needed.
+An employee sends `/join` to the bot, chooses a username, enters their name and a work e-mail, confirms a 6-digit code sent to that address, then **picks the workspace** they will work in from the list — the account is created immediately with the role “user” and the generated password arrives **in the same Telegram chat and by e-mail**, no administrator approval needed. If the login already exists (an account was created manually by an administrator), the bot asks for that account's web password and links Telegram to it; the allowed e-mail domains configured in `/admin` are shown right in the bot prompts.
 
 If the workspace does not exist yet (a new lab group, for example), the employee sends its name instead of a number: the request goes to `/admin` → “Registration requests”, where an administrator creates the workspace (the name is pre-filled) and approves the request in one click — the account is created in that workspace and the password arrives in the bot chat and by e-mail.
 
 Configure it in `/admin` → “Registration via Telegram”:
 
-- enable self-registration through the bot (without this switch `/join` does nothing);
+- enable self-registration through the bot (without this switch new employees cannot self-register, but existing accounts can still be linked via `/join` + password);
 - allowed e-mail domains, comma-separated (e.g. `company.ru`) — this limits registration to company mailboxes; empty means any domain, but e-mail verification is still mandatory;
 - SMTP server, port, SSL/TLS, user, password and From address (the password is write-only), plus a button that sends a test e-mail.
 
-Spam protection: verified e-mail, domain allowlist, one active request per Telegram chat, max 3 codes per hour, max 5 code attempts, a 10-minute code lifetime and mandatory manual approval.
+Spam protection: verified e-mail, domain allowlist, one active request per Telegram chat, max 3 codes per hour, max 5 code attempts, a 10-minute code lifetime and manual approval for requested workspaces.
 
 ---
 

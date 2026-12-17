@@ -4,7 +4,7 @@ const fs      = require("fs");
 const prisma  = require("../utils/prisma");
 const svc     = require("../services/protocolService");
 const { logAudit } = require("../middleware/audit");
-const { upload }   = require("../utils/upload");
+const { upload, normalizeFilename } = require("../utils/upload");
 
 const router = createRouter();
 
@@ -192,13 +192,14 @@ router.get("/:id/export", async (req, res, next) => {
 router.get("/:id", async (req, res, next) => {
   try {
     const id = parseInt(req.params.id);
-    const [protocol, attachments] = await Promise.all([
+    const [protocol, rawAttachments] = await Promise.all([
       svc.findById(id, req.user),
       prisma.attachment.findMany({
         where: { entityType: "protocol", entityId: id },
         orderBy: { uploadedAt: "desc" },
       }),
     ]);
+    const attachments = rawAttachments.map((att) => ({ ...att, filename: normalizeFilename(att.filename) }));
     if (!protocol) {
       return res.status(404).render("error", { code: 404, message: res.locals.t("error.404") });
     }

@@ -35,9 +35,10 @@ function buildPayload(body) {
 
   d.entityId = body.entityId ? parseInt(body.entityId) : null;
 
-  const qty = Number(body.quantity);
-  if (isNaN(qty) || qty <= 0)
-    return { error: { code: "VALIDATION_ERROR", message: "quantity must be a positive number" } };
+  const rawQty = String(body.quantity ?? "").trim();
+  const qty = Number(rawQty);
+  if (!/^\d+$/.test(rawQty) || !Number.isInteger(qty) || qty <= 0)
+    return { error: { code: "VALIDATION_ERROR", message: "quantity must be a positive integer" } };
   d.quantity = qty;
 
   if (typeof body.unit !== "string" || !body.unit.trim())
@@ -111,7 +112,7 @@ router.get("/", async (req, res, next) => {
  *                 type: string
  *                 enum: [reagent, consumable, manual]
  *               entityId:      { type: integer }
- *               quantity:      { type: number }
+ *               quantity:      { type: integer, minimum: 1 }
  *               unit:          { type: string }
  *               manufacturer:  { type: string }
  *               catalogNumber: { type: string }

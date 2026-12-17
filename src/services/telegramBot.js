@@ -112,6 +112,7 @@ async function answerCallbackQuery(id) {
 // ── Telegram linking (one-time code from the web profile) ─
 
 const LINK_MAX_ATTEMPTS = 5;
+const PASSWORD_LINK_MAX_ATTEMPTS = 5;
 
 function normalizeLinkCode(raw) {
   return String(raw || "").replace(/[^A-Za-z0-9]/g, "").toUpperCase();
@@ -137,13 +138,21 @@ async function linkAccountByCode(chatId, rawCode) {
     return { ok: false, reason: stale ? "expired" : "invalid" };
   }
 
-  // One Telegram chat can be linked to a single account
+  const linkedUser = await bindChatToUser(chatId, user, "telegram_bot");
+  return { ok: true, user: linkedUser };
+}
+
+/**
+ * Bind a private Telegram chat to an account: one chat belongs to a single
+ * account, and an account is linked to a single chat at a time.
+ */
+async function bindChatToUser(chatId, user, source) {
   await prisma.user.updateMany({
     where: { telegramChatId: String(chatId), id: { not: user.id } },
     data: { telegramChatId: null },
   });
 
-  await prisma.user.update({
+  const updated = await prisma.user.update({
     where: { id: user.id },
     data: {
       telegramChatId: String(chatId),
@@ -152,8 +161,24 @@ async function linkAccountByCode(chatId, rawCode) {
     },
   });
 
-  await logAudit(user.id, "user", user.id, "TELEGRAM_LINK", { source: "telegram_bot" });
-  return { ok: true, user };
+  await logAudit(user.id, "user", user.id, "TELEGRAM_LINK", { source });
+  return updated;
+}
+
+/**
+ * Link an existing account (for example, one created by an administrator)
+ * using its username and web password. Used when /join receives a login that
+ * already exists in the database.
+ */
+async function linkAccountByPassword(chatId, userId, password) {
+  const user = await prisma.user.findUnique({ where: { id: userId } });
+  if (!user) return { ok: false, reason: "missing" };
+
+  const valid = await bcrypt.compare(String(password || ""), user.passwordHash);
+  if (!valid) return { ok: false, reason: "password" };
+
+  const updated = await bindChatToUser(chatId, user, "telegram_bot_password");
+  return { ok: true, user: updated };
 }
 
 /** Remove the Telegram link from the current account. */
@@ -195,6 +220,25 @@ function regErrorKey(error) {
   }[error] || "bot.reg.error";
 }
 
+/** "jinr.ru, jinr.com" → "@jinr.ru, @jinr.com" for bot prompts. */
+function formatDomains(domains) {
+  return domains.map((domain) => `@${domain}`).join(", ");
+}
+
+/** Empty string when any domain is allowed; otherwise a hint for prompts. */
+async function emailDomainsNote(lang) {
+  const domains = await registration.getAllowedDomains();
+  if (domains.length === 0) return "";
+  return bt(lang, "bot.reg.emailDomains", { domains: formatDomains(domains) });
+}
+
+/** Add the allowed-domain hint to a registration prompt when configured. */
+async function withEmailDomains(lang, key) {
+  const base = bt(lang, key);
+  const note = await emailDomainsNote(lang);
+  return note ? `${base}\n\n${note}` : base;
+}
+
 async function handleJoinStart(chatId, message, lang) {
   const linked = await getUserByChatId(chatId);
   if (linked) {
@@ -219,15 +263,9 @@ async function handleJoinStart(chatId, message, lang) {
     return;
   }
 
-  if (!(await registration.isEnabled())) {
-    await sendTelegramMessage(chatId, bt(lang, "bot.reg.disabled"));
-    return;
-  }
-  if (!(await registration.isMailConfigured())) {
-    await sendTelegramMessage(chatId, bt(lang, "bot.reg.noSmtp"));
-    return;
-  }
-
+  // Registration availability is checked after the username is known: an
+  // existing account (created by an administrator) can still be linked by
+  // password even when self-registration is disabled.
   userStates.set(String(chatId), { step: "join_username", lang });
   await sendTelegramMessage(chatId, bt(lang, "bot.reg.askUsername"));
 }
@@ -284,9 +322,77 @@ async function handleJoinStep(chatId, text, state, message) {
   // Commands are routed as usual — /cancel is handled before this point
   if (value.startsWith("/")) return false;
 
+  if (state.step === "join_password") {
+    state.attempts = (state.attempts || 0) + 1;
+
+    if (state.attempts > PASSWORD_LINK_MAX_ATTEMPTS) {
+      userStates.delete(String(chatId));
+      await sendTelegramMessage(chatId, bt(lang, "bot.reg.tooManyPassword"));
+      return true;
+    }
+
+    const result = await linkAccountByPassword(chatId, state.userId, value);
+
+    if (!result.ok) {
+      if (result.reason === "missing") {
+        userStates.delete(String(chatId));
+        await sendTelegramMessage(chatId, bt(lang, "bot.reg.existingNotFound"));
+        return true;
+      }
+      if (state.attempts >= PASSWORD_LINK_MAX_ATTEMPTS) {
+        userStates.delete(String(chatId));
+        await sendTelegramMessage(chatId, bt(lang, "bot.reg.tooManyPassword"));
+        return true;
+      }
+      await sendTelegramMessage(chatId, bt(lang, "bot.reg.wrongPassword", {
+        left: PASSWORD_LINK_MAX_ATTEMPTS - state.attempts,
+      }));
+      return true;
+    }
+
+    userStates.delete(String(chatId));
+    const userLang = result.user.language || "ru";
+    await sendTelegramMessage(chatId, bt(userLang, "bot.link.success", { name: result.user.displayName }), {
+      reply_markup: mainKeyboard(userLang, result.user.role === "admin"),
+    });
+    await syncChatCommands(chatId, result.user);
+    return true;
+  }
+
   if (state.step === "join_username") {
     if (!/^[A-Za-z0-9_.-]{3,32}$/.test(value)) {
       await sendTelegramMessage(chatId, bt(lang, "bot.reg.badUsername"));
+      return true;
+    }
+
+    // Administrators may create accounts manually: link such an account by
+    // password instead of treating the login as "already taken".
+    const existingUser = await prisma.user.findUnique({
+      where: { username: value },
+      select: { id: true, username: true },
+    });
+    if (existingUser) {
+      userStates.set(String(chatId), {
+        step: "join_password",
+        lang,
+        userId: existingUser.id,
+        username: existingUser.username,
+        attempts: 0,
+      });
+      await sendTelegramMessage(chatId, bt(lang, "bot.reg.existingAskPassword", {
+        username: existingUser.username,
+      }));
+      return true;
+    }
+
+    if (!(await registration.isEnabled())) {
+      userStates.delete(String(chatId));
+      await sendTelegramMessage(chatId, bt(lang, "bot.reg.disabled"));
+      return true;
+    }
+    if (!(await registration.isMailConfigured())) {
+      userStates.delete(String(chatId));
+      await sendTelegramMessage(chatId, bt(lang, "bot.reg.noSmtp"));
       return true;
     }
     if (await registration.usernameTaken(value)) {
@@ -306,7 +412,7 @@ async function handleJoinStep(chatId, text, state, message) {
     }
 
     userStates.set(String(chatId), { ...state, step: "join_email", displayName: value, telegramUsername });
-    await sendTelegramMessage(chatId, bt(lang, "bot.reg.askEmail"));
+    await sendTelegramMessage(chatId, await withEmailDomains(lang, "bot.reg.askEmail"));
     return true;
   }
 
@@ -321,7 +427,10 @@ async function handleJoinStep(chatId, text, state, message) {
     });
 
     if (!result.ok) {
-      await sendTelegramMessage(chatId, bt(lang, regErrorKey(result.error)));
+      const errorText = result.error === "bad_email"
+        ? await withEmailDomains(lang, "bot.reg.badEmail")
+        : bt(lang, regErrorKey(result.error));
+      await sendTelegramMessage(chatId, errorText);
 
       if (["bad_username", "username_taken"].includes(result.error)) {
         userStates.set(String(chatId), { step: "join_username", lang, telegramUsername });
@@ -1208,8 +1317,8 @@ async function handleMenuStep(chatId, text, user, lang) {
 
   if (state.step === "order_qty") {
     const quantity = parseNumber(value);
-    if (!(quantity > 0)) {
-      await sendTelegramMessage(chatId, bt(lang, "bot.menu.addBadQty"));
+    if (!Number.isInteger(quantity) || quantity <= 0) {
+      await sendTelegramMessage(chatId, bt(lang, "bot.menu.orderBadQty"));
       return true;
     }
     state.data.quantity = quantity;
@@ -1371,8 +1480,14 @@ async function handleStart(chatId, message) {
     return;
   }
 
+  const regEnabled = await registration.isEnabled();
+  const domainsNote = regEnabled ? await emailDomainsNote(lang) : "";
   userStates.set(String(chatId), { step: "awaiting_link_code", lang, attempts: 0 });
-  await sendTelegramMessage(chatId, bt(lang, "bot.start.askCode"), { reply_markup: joinKeyboard() });
+  await sendTelegramMessage(
+    chatId,
+    bt(lang, regEnabled ? "bot.start.askCode" : "bot.start.askCodeNoReg") + (domainsNote ? `\n\n${domainsNote}` : ""),
+    { reply_markup: joinKeyboard() },
+  );
 }
 
 async function handleLow(chatId, user, lang) {

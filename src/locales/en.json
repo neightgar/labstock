@@ -280,6 +280,7 @@
   "orders.reorderCreated":         "A new active order was created",
   "orders.error.notPdf":           "Only PDF files can be attached",
   "orders.error.noFile":           "No file selected",
+  "orders.error.quantityInteger":  "Quantity to order must be a positive integer",
 
   "search.placeholder":  "Search database...",
   "search.noResults":    "No results found",
@@ -362,9 +363,10 @@
   "protocols.stock.unavailable": "Unavailable",
 
   "bot.start.welcome":     "Hi, {name}! 👋\n\nUse the buttons below or /menu:\n🔍 Search — by name, CAS, supplier\n➕ Add — a new reagent or consumable\n✏️ Edit — change the quantity\n📦 Orders — active orders and a new one\n📊 Summary — inventory state\n👥 Users — employees (administrator only)\n\n/link <code> — link an account\n/unlink — unlink Telegram\n/help — help",
-  "bot.start.askCode":     "Hi! To link your account:\n1. Open your LabStock profile → “Telegram Notifications”\n2. Click “Get linking code”\n3. Send it here: /link CODE\n\nThe code is valid for 15 minutes.\n\nNo account yet? Send /join — registration requires confirming your work e-mail and admin approval.",
+  "bot.start.askCode":     "Hi! 👋\n\nTo get started with LabStock:\n• Your account was created by an administrator — send /join, enter your username and password: the bot will link Telegram to the account.\n• You do not have an account yet — send /join, choose a username, enter your name and work e-mail, confirm it with a code and pick a workspace.\n\nYou can also link an account with a code from your profile: /profile → “Telegram Notifications” → /link CODE (valid for 15 minutes).",
+  "bot.start.askCodeNoReg": "Hi! 👋\n\nSelf-registration is currently disabled. If an account was created by an administrator, send /join, enter your username and password: the bot will link Telegram to the account.\n\nYou can also link an account with a code from your profile: /profile → “Telegram Notifications” → /link CODE (valid for 15 minutes).",
   "bot.link.success":      "✅ Telegram linked to account {name}.",
-  "bot.link.invalid":      "❌ Code did not match. Check the code in your profile and send /link <code> again.",
+  "bot.link.invalid":      "❌ Code did not match. Check the code in your profile and send /link <code> again. If an administrator created your account, send /join and enter your username and password.",
   "bot.link.expired":      "⌛ Code expired. Generate a new one in your profile.",
   "bot.link.tooMany":      "Too many attempts. Generate a new code in your profile and send /link <code>.",
   "bot.link.usage":        "Send the code from your profile: /link <code>",
@@ -411,7 +413,7 @@
   "bot.find.equipment": "Equipment:",
   "bot.find.orders": "Active orders:",
 
-  "bot.help.text": "Bot menu — buttons below or /menu:\n🔍 Search — by name, CAS, supplier, catalog no.\n➕ Add — a new reagent or consumable\n✏️ Edit — change the quantity\n📦 Orders — active orders and creating a new one\n📊 Summary — inventory state\n📉 /low — what's below minimum\n⏳ /expiring — expiring in 30 days\n/find <query> — by supplier, catalog no. or invoice\n👥 Users — employees (administrator only)\n/link <code> — link an account\n/unlink — unlink Telegram\n/join — registration\n/cancel — cancel the current action\n/help — this help",
+  "bot.help.text": "Bot menu — buttons below or /menu:\n🔍 Search — by name, CAS, supplier, catalog no.\n➕ Add — a new reagent or consumable\n✏️ Edit — change the quantity\n📦 Orders — active orders and creating a new one\n📊 Summary — inventory state\n📉 /low — what's below minimum\n⏳ /expiring — expiring in 30 days\n/find <query> — by supplier, catalog no. or invoice\n👥 Users — employees (administrator only)\n/link <code> — link an account\n/unlink — unlink Telegram\n/join — registration or linking an existing account\n/cancel — cancel the current action\n/help — this help",
 
   "bot.unknown": "Unknown command. /help — list of commands.",
 
@@ -435,9 +437,14 @@
   "bot.notify.min":      "min.",
   "bot.notify.until":    "until",
 
-  "bot.reg.askUsername": "New employee registration.\nStep 1/4 — choose a username (3–32 characters: letters, digits, dot, dash, underscore):",
+  "bot.reg.askUsername": "Step 1/4 — enter your username (3–32 characters: letters, digits, dot, dash, underscore).\n\nIf an administrator has already created your account, the bot will ask for the password after the username and link Telegram. If you are registering for the first time, choose a new username.",
   "bot.reg.askName": "Step 2/4 — enter your full name:",
   "bot.reg.askEmail": "Step 3/4 — enter your work e-mail:",
+  "bot.reg.emailDomains": "Accepted e-mail domains: {domains}",
+  "bot.reg.existingAskPassword": "🔐 The username {username} already exists. Enter the password for this account to link Telegram.\n\nIf you forgot the password, contact an administrator.",
+  "bot.reg.wrongPassword": "❌ Wrong password. Attempts left: {left}. Try again or send /cancel.",
+  "bot.reg.tooManyPassword": "Too many wrong attempts. Start again: /start",
+  "bot.reg.existingNotFound": "Account not found. Start again: /join",
   "bot.reg.codeSent": "Step 4/4 — a code was sent to {email}. Enter the 6 digits from the e-mail (valid for {minutes} minutes).",
   "bot.reg.askCode": "Enter the code sent to {email}.",
   "bot.reg.submitted": "✅ E-mail confirmed. The request has been sent to an administrator — once approved, the username and password will arrive in this chat and by e-mail.",
@@ -476,7 +483,7 @@
   "bot.reg.adminNotify": "🔔 New registration request\nUsername: {username}\nName: {name}\nE-mail: {email}\n\nOpen /admin → “Registration requests”.",
 
   "bot.menu.title": "Main menu, {name}. Choose an action:",
-  "bot.menu.needJoin": "No account linked. Send /join to register or /link CODE to link an existing account.",
+  "bot.menu.needJoin": "No account linked. Send /join: if an administrator already created your account, the bot will ask for the password; otherwise it starts registration. /link CODE links via a code from your profile.",
   "bot.menu.timeout": "The menu was closed due to inactivity. Open it again with /menu.",
   "bot.menu.cancelled": "Action cancelled.",
   "bot.menu.back": "⬅️ Back",
@@ -506,7 +513,8 @@
   "bot.menu.ordersActive": "📋 Active",
   "bot.menu.ordersNew": "➕ New order",
   "bot.menu.orderAskName": "New order.\nEnter the item name:",
-  "bot.menu.orderAskQty": "Enter the quantity:",
+  "bot.menu.orderAskQty": "Enter the quantity (integer):",
+  "bot.menu.orderBadQty": "A positive integer is required. Try again:",
   "bot.menu.orderAskUnit": "Enter the unit:",
   "bot.menu.orderAskSupplier": "Enter the supplier or send “-” to skip:",
   "bot.menu.orderDone": "✅ Order created: {name} — {qty} {unit} ({ws})",
@@ -526,7 +534,7 @@
   "bot.menu.usersRoleAdmin": "🛡 Administrator",
   "bot.menu.roleUser": "user",
   "bot.menu.roleAdmin": "administrator",
-  "bot.menu.usersCreated": "✅ User created.\nUsername: {username}\nPassword: {password}\nRole: {role}\n\nHand the password over to the employee — it is not shown again.",
+  "bot.menu.usersCreated": "✅ User created.\nUsername: {username}\nPassword: {password}\nRole: {role}\n\nGive the username and password to the employee. To connect Telegram, they need to open the bot and send /join — the bot will ask for the password and link the account.",
   "bot.menu.usersDelete": "🗑 Delete",
   "bot.menu.usersDeletePick": "Enter the number of the user to delete:",
   "bot.menu.usersDeleteConfirm": "Delete user {username}? Answer “yes” or “no”.",
@@ -569,6 +577,7 @@
   "admin.badge.you": "you",
 
   "admin.field.initialPassword": "Initial password",
+  "admin.users.botLinkHint": "To connect Telegram, the employee opens the bot and sends /join — the bot asks for the username and password and links the account.",
 
   "admin.bot.title":            "Telegram Bot",
   "admin.bot.notConfigured":    "Bot not configured — provide BOT_TOKEN",

@@ -55,9 +55,13 @@ function buildPayload(body) {
 
   data.nameEn = body.nameEn?.trim() || nameRu || "";
 
-  const qty = parseFloat(body.quantity);
-  if (isNaN(qty) || qty <= 0) errors.push("quantity must be a positive number");
-  else data.quantity = qty;
+  const rawQty = String(body.quantity ?? "").trim();
+  const qty = Number(rawQty);
+  if (!/^\d+$/.test(rawQty) || !Number.isInteger(qty) || qty <= 0) {
+    errors.push("quantity must be a positive integer");
+  } else {
+    data.quantity = qty;
+  }
 
   const unit = body.unit?.trim();
   if (!unit) errors.push("unit required");

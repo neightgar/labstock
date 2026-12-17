@@ -1,4 +1,5 @@
 const prisma = require("../utils/prisma");
+const { normalizeFilename } = require("../utils/upload");
 
 const INCLUDE = {
   creator: { select: { displayName: true } },
@@ -167,17 +168,18 @@ async function getAttachmentsMap(orderIds) {
   const map = {};
   for (const row of rows) {
     if (!map[row.entityId]) map[row.entityId] = [];
-    map[row.entityId].push(row);
+    map[row.entityId].push({ ...row, filename: normalizeFilename(row.filename) });
   }
   return map;
 }
 
 /** Attachments of a single order (newest first). */
 async function getAttachments(orderId) {
-  return prisma.attachment.findMany({
+  const rows = await prisma.attachment.findMany({
     where: { entityType: "order_item", entityId: orderId },
     orderBy: { uploadedAt: "desc" },
   });
+  return rows.map((row) => ({ ...row, filename: normalizeFilename(row.filename) }));
 }
 
 /**
@@ -186,18 +188,27 @@ async function getAttachments(orderId) {
  * stored once and only linked from each order that attaches it.
  */
 async function findAttachmentByFilename(filename) {
+  const target = normalizeFilename(filename);
   const rows = await prisma.$queryRawUnsafe(
     "SELECT id, filename, filepath, mime_type FROM attachments WHERE lower(filename) = lower(?) LIMIT 1",
-    String(filename)
+    target
   );
-  const row = rows[0];
+  let row = rows[0];
+
+  // Older rows may still contain latin1-decoded Cyrillic names — match them too
+  if (!row) {
+    const all = await prisma.attachment.findMany({
+      select: { id: true, filename: true, filepath: true, mimeType: true },
+    });
+    row = all.find((item) => normalizeFilename(item.filename).toLowerCase() === target.toLowerCase()) || null;
+  }
   if (!row) return null;
 
   return {
     id: Number(row.id),
-    filename: row.filename,
+    filename: normalizeFilename(row.filename),
     filepath: row.filepath,
-    mimeType: row.mime_type,
+    mimeType: row.mimeType || row.mime_type,
   };
 }
 

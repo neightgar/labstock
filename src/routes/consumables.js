@@ -6,6 +6,7 @@ const svc = require("../services/consumableService");
 const { exportToXlsx, exportToCsv, exportTemplate } = require("../services/exportService");
 const { importConsumables } = require("../services/importService");
 const { logAudit } = require("../middleware/audit");
+const { invalidateUnitsCache } = require("../middleware/injectLocals");
 const { upload, normalizeFilename } = require("../utils/upload");
 const { assertEditAccess, resolveCreateWorkspaceId } = require("../utils/workspaceAccess");
 const locationSvc = require("../services/locationService");
@@ -41,6 +42,12 @@ function buildPayload(body) {
   const unit = body.unit?.trim();
   if (!unit) errors.push("unit обязательно");
   else data.unit = unit;
+
+  const packSizeRaw = body.packSize !== "" && body.packSize != null
+    ? parseFloat(body.packSize) : null;
+  if (packSizeRaw !== null && (isNaN(packSizeRaw) || packSizeRaw < 0)) errors.push("packSize должно быть числом");
+  else data.packSize = packSizeRaw;
+  data.packUnit = body.packUnit?.trim() || null;
 
   const minQty = body.minQuantity !== "" && body.minQuantity != null
     ? parseInt(body.minQuantity) : null;
@@ -147,6 +154,7 @@ router.post("/import", upload.single("file"), async (req, res, next) => {
   try {
     if (!req.file) return res.redirect("/consumables?importError=nofile");
     const result = await importConsumables(req.file.path, req.user.id, resolveCreateWorkspaceId({}, req.user));
+    invalidateUnitsCache();
     await logAudit(req.user.id, "consumable", 0, "IMPORT", { created: result.created });
     res.redirect(`/consumables?imported=${result.created}&importErrors=${result.errors.length}`);
   } catch (err) { next(err); }

@@ -47,6 +47,14 @@ function buildPayload(body, { partial = false } = {}) {
     d.unit = body.unit.trim();
   }
 
+  if (Object.prototype.hasOwnProperty.call(body, "packSize")) {
+    d.packSize = body.packSize != null && body.packSize !== "" ? Number(body.packSize) : null;
+    if (d.packSize !== null && (isNaN(d.packSize) || d.packSize < 0))
+      return { error: { code: "VALIDATION_ERROR", message: "packSize must be a non-negative number" } };
+  }
+  if (Object.prototype.hasOwnProperty.call(body, "packUnit"))
+    d.packUnit = body.packUnit?.toString().trim() || null;
+
   if (Object.prototype.hasOwnProperty.call(body, "minQuantity")) {
     d.minQuantity = body.minQuantity != null && body.minQuantity !== "" ? Number(body.minQuantity) : null;
     if (d.minQuantity !== null && isNaN(d.minQuantity))
@@ -173,7 +181,9 @@ router.get("/:id", async (req, res, next) => {
  *               nameRu:         { type: string }
  *               nameEn:         { type: string }
  *               quantity:       { type: number }
- *               unit:           { type: string }
+ *               unit:           { type: string, description: Accounting unit code (e.g. мл, г, фл) }
+ *               packSize:       { type: number, description: Reference amount in one consumer package }
+ *               packUnit:       { type: string, description: Unit of packSize (e.g. мл) }
  *               casNumber:      { type: string }
  *               formula:        { type: string }
  *               catalogNumber:  { type: string }

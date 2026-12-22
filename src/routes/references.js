@@ -1,10 +1,23 @@
 const { createRouter } = require("../utils/router");
 const prisma = require("../utils/prisma");
 const locationSvc = require("../services/locationService");
+const unitSvc = require("../services/unitService");
 const { logAudit } = require("../middleware/audit");
-const { invalidateSuppliersCache } = require("../middleware/injectLocals");
+const { invalidateSuppliersCache, invalidateUnitsCache } = require("../middleware/injectLocals");
 
 const router = createRouter();
+
+function unitErrorKey(code) {
+  return {
+    code_required: "references.unit.error.codeRequired",
+    bad_code:      "references.unit.error.badCode",
+    name_required: "references.unit.error.nameRequired",
+    bad_name:      "references.unit.error.badName",
+    code_taken:    "references.unit.error.codeTaken",
+    not_found:     "references.unit.error.notFound",
+    in_use:        "references.unit.error.inUse",
+  }[code] || "references.unit.error.generic";
+}
 
 function locationErrorKey(code) {
   return {
@@ -40,23 +53,63 @@ async function renderLocationForm(req, res, { item = null, error = null, status 
   });
 }
 
-// ── GET /references ───────────────────────────────────────
-router.get("/", async (req, res, next) => {
+// ── GET /references — clickable section cards ─────────────
+router.get("/", async (_req, res, next) => {
   try {
-    const [locations, manufacturers, suppliers, itemTypes] = await Promise.all([
-      locationSvc.listDecorated(res.locals.currentLang, { withUsage: true }),
-      prisma.manufacturer.findMany({ orderBy: { name: "asc" } }),
-      prisma.supplier.findMany({ orderBy: { name: "asc" } }),
-      prisma.itemType.findMany({ orderBy: { nameRu: "asc" } }),
+    const [locations, manufacturers, suppliers, itemTypes, units] = await Promise.all([
+      prisma.location.count(),
+      prisma.manufacturer.count(),
+      prisma.supplier.count(),
+      prisma.itemType.count(),
+      prisma.unit.count(),
     ]);
 
     res.render("references/index", {
+      counts: { locations, manufacturers, suppliers, itemTypes, units },
+    });
+  } catch (err) { next(err); }
+});
+
+// ── GET /references/locations ─────────────────────────────
+router.get("/locations", async (req, res, next) => {
+  try {
+    const locations = await locationSvc.listDecorated(res.locals.currentLang, { withUsage: true });
+    res.render("references/locations", {
       locations,
-      manufacturers,
-      suppliers,
-      itemTypes,
       locationError: req.query.error ? res.locals.t(locationErrorKey(req.query.error)) : null,
     });
+  } catch (err) { next(err); }
+});
+
+// ── GET /references/manufacturers ─────────────────────────
+router.get("/manufacturers", async (_req, res, next) => {
+  try {
+    const items = await prisma.manufacturer.findMany({ orderBy: { name: "asc" } });
+    res.render("references/entity", { entityType: "manufacturer", items });
+  } catch (err) { next(err); }
+});
+
+// ── GET /references/suppliers ─────────────────────────────
+router.get("/suppliers", async (_req, res, next) => {
+  try {
+    const items = await prisma.supplier.findMany({ orderBy: { name: "asc" } });
+    res.render("references/entity", { entityType: "supplier", items });
+  } catch (err) { next(err); }
+});
+
+// ── GET /references/item-types ────────────────────────────
+router.get("/item-types", async (_req, res, next) => {
+  try {
+    const items = await prisma.itemType.findMany({ orderBy: { nameRu: "asc" } });
+    res.render("references/entity", { entityType: "itemtype", items });
+  } catch (err) { next(err); }
+});
+
+// ── GET /references/units ─────────────────────────────────
+router.get("/units", async (_req, res, next) => {
+  try {
+    const items = await unitSvc.listUnits();
+    res.render("references/entity", { entityType: "unit", items });
   } catch (err) { next(err); }
 });
 
@@ -101,7 +154,7 @@ router.post("/locations", async (req, res, next) => {
       parentId: result.location.parentId,
       workspaceId: result.location.workspaceId,
     });
-    res.redirect("/references#locations");
+    res.redirect("/references/locations");
   } catch (err) { next(err); }
 });
 
@@ -121,7 +174,7 @@ router.post("/locations/:id", async (req, res, next) => {
       });
     }
     await logAudit(req.user.id, "location", id, "UPDATE", { before: result.before, after: result.location });
-    res.redirect("/references#locations");
+    res.redirect("/references/locations");
   } catch (err) { next(err); }
 });
 
@@ -130,13 +183,13 @@ router.post("/locations/:id/delete", async (req, res, next) => {
     const id = parseInt(req.params.id, 10);
     const result = await locationSvc.deleteLocation(id, req.user);
     if (!result.ok) {
-      return res.redirect(`/references?error=${encodeURIComponent(result.error)}#locations`);
+      return res.redirect(`/references/locations?error=${encodeURIComponent(result.error)}`);
     }
     await logAudit(req.user.id, "location", id, "DELETE", {
       nameRu: result.location.nameRu,
       code: result.location.code,
     });
-    res.redirect("/references#locations");
+    res.redirect("/references/locations");
   } catch (err) { next(err); }
 });
 
@@ -308,6 +361,47 @@ router.delete("/api/item-types/:id", async (req, res) => {
   const existing = await prisma.itemType.findUnique({ where: { id } });
   await prisma.itemType.delete({ where: { id } });
   await logAudit(req.user.id, "item_type", id, "DELETE", existing ? { nameRu: existing.nameRu } : null);
+  res.json({ ok: true });
+});
+
+// ════════════════════════════════════════════════════════
+// Units
+// ════════════════════════════════════════════════════════
+
+router.post("/api/units", async (req, res) => {
+  const result = await unitSvc.createUnit(req.body);
+  if (!result.ok) return res.status(result.error === "code_taken" ? 409 : 400).json({
+    error: res.locals.t(unitErrorKey(result.error)),
+  });
+
+  invalidateUnitsCache();
+  await logAudit(req.user.id, "unit", result.unit.id, "CREATE", result.unit);
+  res.json(result.unit);
+});
+
+router.put("/api/units/:id", async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  const result = await unitSvc.updateUnit(id, req.body);
+  if (!result.ok) {
+    const status = result.error === "not_found" ? 404 : result.error === "code_taken" ? 409 : 400;
+    return res.status(status).json({ error: res.locals.t(unitErrorKey(result.error)) });
+  }
+
+  invalidateUnitsCache();
+  await logAudit(req.user.id, "unit", id, "UPDATE", result.unit);
+  res.json(result.unit);
+});
+
+router.delete("/api/units/:id", async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  const result = await unitSvc.deleteUnit(id);
+  if (!result.ok) {
+    const status = result.error === "not_found" ? 404 : result.error === "in_use" ? 409 : 400;
+    return res.status(status).json({ error: res.locals.t(unitErrorKey(result.error)) });
+  }
+
+  invalidateUnitsCache();
+  await logAudit(req.user.id, "unit", id, "DELETE", { code: result.unit.code });
   res.json({ ok: true });
 });
 

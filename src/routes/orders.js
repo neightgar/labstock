@@ -64,9 +64,8 @@ function buildPayload(body) {
     data.quantity = qty;
   }
 
-  const unit = body.unit?.trim();
-  if (!unit) errors.push("unit required");
-  else data.unit = unit;
+  // Optional: for orders created from an inventory item it is auto-filled in orderService.
+  data.unit = body.unit?.trim() || "";
 
   data.manufacturer          = body.manufacturer?.trim()          || null;
   data.catalogNumber         = body.catalogNumber?.trim()         || null;

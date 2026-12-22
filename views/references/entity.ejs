@@ -1,0 +1,178 @@
+<%
+  var TITLES = {
+    manufacturer: 'references.manufacturers',
+    supplier:     'references.suppliers',
+    itemtype:     'references.itemTypes',
+    unit:         'references.units',
+  };
+  var LIST_IDS = {
+    manufacturer: 'manufacturers-list',
+    supplier:     'suppliers-list',
+    itemtype:     'item-types-list',
+    unit:         'units-list',
+  };
+  pageTitle    = t(TITLES[entityType]);
+  pageSubtitle = t('references.subtitle.' + entityType + 's');
+  active       = 'references';
+  referenceSection = entityType === 'itemtype' ? 'item-types' : entityType === 'unit' ? 'units' : entityType + 's';
+  extraScripts = '<script src="/js/references.js" defer></script>';
+  var listId   = LIST_IDS[entityType];
+
+  var REF_I18N = {
+    added:              t('feedback.added'),
+    saved:              t('feedback.saved'),
+    deleted:            t('feedback.deleted'),
+    confirmDelete:      t('confirm.delete'),
+    enterName:          t('references.enterName'),
+    fillAll:            t('references.fillAll'),
+    unitCodeRequired:   t('references.unit.error.codeRequired'),
+    categoryConsumable: t('references.category.consumable'),
+    categoryGlassware:  t('references.category.glassware'),
+    cancel:             t('btn.cancel'),
+    save:               t('btn.save'),
+  };
+%>
+<%- include('../layouts/top', { pageTitle, active, extraScripts, referenceSection }) %>
+
+<script id="ref-i18n" type="application/json"><%- JSON.stringify(REF_I18N).replace(/</g, '\\u003c') %></script>
+
+<div class="ref-page-nav">
+  <a href="/references" class="btn btn-ghost btn-sm">← <%= t('references.allSections') %></a>
+  <button type="button" class="btn btn-primary btn-sm" data-open-add="<%= entityType %>">
+    <%= t('references.add') %>
+  </button>
+</div>
+
+<div id="feedback" class="status-banner" hidden></div>
+
+<section class="ref-section">
+  <div class="ref-add-form" id="add-<%= entityType %>" hidden>
+    <% if (entityType === 'manufacturer' || entityType === 'supplier') { %>
+      <div class="field-row">
+        <label class="field" style="grid-column:1/-1">
+          <span class="field-label"><%= t('references.name') %></span>
+          <input type="text" id="<%= entityType === 'manufacturer' ? 'mfr' : 'sup' %>-name"
+                 placeholder="<%= entityType === 'manufacturer' ? 'Sigma-Aldrich' : 'Fisher Scientific' %>">
+        </label>
+      </div>
+    <% } else if (entityType === 'itemtype') { %>
+      <div class="field-row">
+        <label class="field">
+          <span class="field-label"><%= t('references.nameRu') %></span>
+          <input type="text" id="itype-nameRu" placeholder="Пробирки">
+        </label>
+        <label class="field">
+          <span class="field-label"><%= t('references.nameEn') %></span>
+          <input type="text" id="itype-nameEn" placeholder="Tubes">
+        </label>
+      </div>
+      <div class="field-row">
+        <label class="field" style="grid-column:1/-1">
+          <span class="field-label"><%= t('references.category') %></span>
+          <select id="itype-category">
+            <option value="consumable"><%= t('references.category.consumable') %></option>
+            <option value="glassware"><%= t('references.category.glassware') %></option>
+          </select>
+        </label>
+      </div>
+    <% } else if (entityType === 'unit') { %>
+      <div class="field-row">
+        <label class="field">
+          <span class="field-label"><%= t('references.unit.code') %> *</span>
+          <input type="text" id="unit-code" maxlength="32" placeholder="мл">
+        </label>
+        <label class="field">
+          <span class="field-label"><%= t('references.unit.sortOrder') %></span>
+          <input type="number" id="unit-sortOrder" step="1" value="100">
+        </label>
+      </div>
+      <div class="field-row">
+        <label class="field">
+          <span class="field-label"><%= t('references.nameRu') %> *</span>
+          <input type="text" id="unit-nameRu" maxlength="100" placeholder="миллилитр">
+        </label>
+        <label class="field">
+          <span class="field-label"><%= t('references.nameEn') %></span>
+          <input type="text" id="unit-nameEn" maxlength="100" placeholder="milliliter">
+        </label>
+      </div>
+    <% } %>
+    <div class="ref-form-actions">
+      <button type="button" class="btn btn-ghost" data-cancel-add="<%= entityType %>"><%= t('btn.cancel') %></button>
+      <button type="button" class="btn btn-primary" data-save-add="<%= entityType %>"><%= t('btn.add') %></button>
+    </div>
+  </div>
+
+  <div class="ref-list" id="<%= listId %>">
+    <% if (items.length === 0) { %>
+      <div class="empty-text"><%= t('references.empty') %></div>
+    <% } else { %>
+      <% items.forEach(function(item) { %>
+        <div class="ref-row" data-id="<%= item.id %>" data-type="<%= entityType %>">
+          <% if (entityType === 'manufacturer' || entityType === 'supplier') { %>
+            <div class="ref-row-view">
+              <span class="ref-name"><%= item.name %></span>
+              <div class="ref-actions">
+                <button type="button" class="med-action" data-edit><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button>
+                <button type="button" class="med-action danger" data-delete><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg></button>
+              </div>
+            </div>
+            <div class="ref-row-edit" hidden>
+              <input type="text" class="edit-name" value="<%= item.name %>">
+              <div class="ref-actions">
+                <button type="button" class="btn btn-ghost btn-sm" data-cancel-edit><%= t('btn.cancel') %></button>
+                <button type="button" class="btn btn-primary btn-sm" data-save-edit><%= t('btn.save') %></button>
+              </div>
+            </div>
+          <% } else if (entityType === 'itemtype') { %>
+            <div class="ref-row-view">
+              <span class="ref-name"><%= currentLang === 'en' ? item.nameEn : item.nameRu %></span>
+              <span class="ref-name-alt"><%= currentLang === 'en' ? item.nameRu : item.nameEn %></span>
+              <span class="ref-badge"><%= t('references.category.' + item.category) %></span>
+              <div class="ref-actions">
+                <button type="button" class="med-action" data-edit><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button>
+                <button type="button" class="med-action danger" data-delete><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg></button>
+              </div>
+            </div>
+            <div class="ref-row-edit" hidden>
+              <input type="text" class="edit-nameRu" value="<%= item.nameRu %>">
+              <input type="text" class="edit-nameEn" value="<%= item.nameEn %>">
+              <select class="edit-category">
+                <option value="consumable" <%= item.category === 'consumable' ? 'selected' : '' %>><%= t('references.category.consumable') %></option>
+                <option value="glassware" <%= item.category === 'glassware' ? 'selected' : '' %>><%= t('references.category.glassware') %></option>
+              </select>
+              <div class="ref-actions">
+                <button type="button" class="btn btn-ghost btn-sm" data-cancel-edit><%= t('btn.cancel') %></button>
+                <button type="button" class="btn btn-primary btn-sm" data-save-edit><%= t('btn.save') %></button>
+              </div>
+            </div>
+          <% } else if (entityType === 'unit') { %>
+            <div class="ref-row-view">
+              <span class="ref-name"><%= item.code %></span>
+              <span class="ref-name-alt"><%= item.nameRu %> / <%= item.nameEn %></span>
+              <span class="ref-badge"><%= item.sortOrder %></span>
+              <div class="ref-actions">
+                <button type="button" class="med-action" data-edit><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button>
+                <button type="button" class="med-action danger" data-delete><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg></button>
+              </div>
+            </div>
+            <div class="ref-row-edit" hidden>
+              <input type="text" class="edit-code" maxlength="32" value="<%= item.code %>">
+              <input type="text" class="edit-nameRu" value="<%= item.nameRu %>">
+              <input type="text" class="edit-nameEn" value="<%= item.nameEn %>">
+              <input type="number" class="edit-sortOrder" step="1" value="<%= item.sortOrder %>">
+              <div class="ref-actions">
+                <button type="button" class="btn btn-ghost btn-sm" data-cancel-edit><%= t('btn.cancel') %></button>
+                <button type="button" class="btn btn-primary btn-sm" data-save-edit><%= t('btn.save') %></button>
+              </div>
+            </div>
+          <% } %>
+        </div>
+      <% }); %>
+    <% } %>
+  </div>
+</section>
+
+<div style="padding-bottom:40px"></div>
+
+<%- include('../layouts/bottom') %>

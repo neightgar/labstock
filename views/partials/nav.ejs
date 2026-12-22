@@ -48,10 +48,39 @@
       <span><%= t('nav.protocols') %></span>
     </a>
 
-    <a href="/references" class="nav-item <%= active === 'references' ? 'is-active' : '' %>">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
-      <span><%= t('nav.references') %></span>
-    </a>
+    <%
+      var _refOpen = active === 'references';
+      var _refSection = (typeof referenceSection !== 'undefined') ? referenceSection : '';
+    %>
+    <div class="nav-group">
+      <button type="button" class="nav-item nav-toggle <%= _refOpen ? 'is-open' : '' %> <%= active === 'references' ? 'is-active' : '' %>"
+              data-nav-toggle="references-submenu" aria-expanded="<%= _refOpen ? 'true' : 'false' %>"
+              aria-controls="references-submenu">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+        <span><%= t('nav.references') %></span>
+        <svg class="nav-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+      </button>
+      <div class="nav-submenu" id="references-submenu" <%= _refOpen ? '' : 'hidden' %>>
+        <a href="/references" class="nav-subitem <%= _refSection === 'overview' ? 'is-active' : '' %>">
+          <%= t('references.allSections') %>
+        </a>
+        <a href="/references/locations" class="nav-subitem <%= _refSection === 'locations' ? 'is-active' : '' %>">
+          <%= t('references.locations') %>
+        </a>
+        <a href="/references/manufacturers" class="nav-subitem <%= _refSection === 'manufacturers' ? 'is-active' : '' %>">
+          <%= t('references.manufacturers') %>
+        </a>
+        <a href="/references/suppliers" class="nav-subitem <%= _refSection === 'suppliers' ? 'is-active' : '' %>">
+          <%= t('references.suppliers') %>
+        </a>
+        <a href="/references/item-types" class="nav-subitem <%= _refSection === 'item-types' ? 'is-active' : '' %>">
+          <%= t('references.itemTypes') %>
+        </a>
+        <a href="/references/units" class="nav-subitem <%= _refSection === 'units' ? 'is-active' : '' %>">
+          <%= t('references.units') %>
+        </a>
+      </div>
+    </div>
 
     <% if (currentUser && currentUser.role === 'admin') { %>
       <div class="nav-divider"></div>

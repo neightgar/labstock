@@ -92,7 +92,7 @@
       <col>
       <col style="width:96px">
       <col style="width:64px">
-      <col style="width:54px">
+      <col style="width:78px">
       <col style="width:110px">
       <col style="width:110px">
       <col style="width:100px">
@@ -147,7 +147,7 @@
           </span>
         </td>
         <td class="cell-mono"><%= item.quantity %></td>
-        <td><%= item.unit %></td>
+        <td><%= item.unit || '—' %></td>
         <td><%= item.manufacturer || '—' %></td>
         <td><%= item.supplier || '—' %></td>
         <td class="cell-mono"><%= item.catalogNumber || '—' %></td>

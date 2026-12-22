@@ -127,6 +127,19 @@
   if (burgerBtn)      burgerBtn.addEventListener('click', openSidebar);
   if (sidebarOverlay) sidebarOverlay.addEventListener('click', closeSidebar);
 
+  /* ── Collapsible sidebar sections ───────────────────── */
+  document.querySelectorAll('[data-nav-toggle]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var target = document.getElementById(btn.dataset.navToggle);
+      if (!target) return;
+      var willOpen = target.hasAttribute('hidden');
+      if (willOpen) target.removeAttribute('hidden');
+      else target.setAttribute('hidden', '');
+      btn.classList.toggle('is-open', willOpen);
+      btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+    });
+  });
+
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape' && sidebar && sidebar.classList.contains('is-open')) {
       closeSidebar();

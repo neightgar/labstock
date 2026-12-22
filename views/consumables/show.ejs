@@ -96,6 +96,9 @@
       <span class="detail-value <%= lowStock ? 'text-warn' : '' %>">
         <strong><%= item.quantity %></strong> <%= item.unit %>
         <% if (item.minQuantity != null) { %><span style="color:var(--text-muted);font-size:0.8rem"> (мин. <%= item.minQuantity %>)</span><% } %>
+        <% if (item.packSize != null) { %>
+          <span style="color:var(--text-muted);font-size:0.8rem"> · 1 <%= item.unit %> = <%= item.packSize %> <%= item.packUnit || '' %></span>
+        <% } %>
       </span>
     </div>
     <div class="detail-field">

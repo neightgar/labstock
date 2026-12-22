@@ -67,6 +67,17 @@ model ItemType {
   @@map("item_types")
 }
 
+// Единицы измерения: code — краткое обозначение, которое хранится в unit/packUnit
+model Unit {
+  id        Int    @id @default(autoincrement())
+  code      String @unique
+  nameRu    String @map("name_ru")
+  nameEn    String @map("name_en")
+  sortOrder Int    @default(0) @map("sort_order")
+
+  @@map("units")
+}
+
 // ─── Основные таблицы ──────────────────────────────────────────────────────
 
 model Reagent {
@@ -83,6 +94,8 @@ model Reagent {
   supplierCatalogNumber   String?       @map("supplier_catalog_number")
   quantity                Float
   unit                    String
+  packSize                Float?        @map("pack_size")
+  packUnit                String?       @map("pack_unit")
   minQuantity             Float?        @map("min_quantity")
   locationId     Int?          @map("location_id")
   location       Location?     @relation(fields: [locationId], references: [id])
@@ -114,6 +127,8 @@ model Consumable {
   supplierCatalogNumber String?       @map("supplier_catalog_number")
   quantity              Int
   unit                  String
+  packSize              Float?        @map("pack_size")
+  packUnit              String?       @map("pack_unit")
   minQuantity           Int?          @map("min_quantity")
   locationId     Int?          @map("location_id")
   location       Location?     @relation(fields: [locationId], references: [id])

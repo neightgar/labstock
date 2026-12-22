@@ -2,14 +2,27 @@
  * @swagger
  * tags:
  *   name: References
- *   description: Lookup tables — locations, manufacturers, suppliers, item types
+ *   description: Lookup tables — locations, manufacturers, suppliers, item types, units
  */
 
 const { createRouter } = require("../../../utils/router");
 const prisma = require("../../../utils/prisma");
 const locationSvc = require("../../../services/locationService");
+const unitSvc = require("../../../services/unitService");
 const { logAudit } = require("../../../middleware/audit");
 const { ok, err, parseId } = require("./_helpers");
+
+function unitErrorMessage(code) {
+  return {
+    code_required: "code is required",
+    bad_code:      "code is too long (max 32 characters)",
+    name_required: "nameRu is required",
+    bad_name:      "name is too long (max 100 characters)",
+    code_taken:    "code is already in use",
+    not_found:     "Unit not found",
+    in_use:        "Unit is in use",
+  }[code] || "Unit could not be saved";
+}
 
 // ── Locations ─────────────────────────────────────────────
 
@@ -467,4 +480,132 @@ suppliersRouter.delete("/:id", async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-module.exports = { locationsRouter, manufacturersRouter, suppliersRouter, itemTypesRouter };
+// ── Units ─────────────────────────────────────────────────
+
+const unitsRouter = createRouter();
+
+/**
+ * @swagger
+ * /units:
+ *   get:
+ *     summary: List all measurement units
+ *     tags: [References]
+ *     responses:
+ *       200:
+ *         description: Array of units
+ */
+unitsRouter.get("/", async (_req, res, next) => {
+  try {
+    const items = await unitSvc.listUnits();
+    res.json(ok(items));
+  } catch (e) { next(e); }
+});
+
+/**
+ * @swagger
+ * /units:
+ *   post:
+ *     summary: Create measurement unit
+ *     tags: [References]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [code, nameRu]
+ *             properties:
+ *               code:      { type: string, description: Short code stored in inventory/order unit fields }
+ *               nameRu:    { type: string }
+ *               nameEn:    { type: string }
+ *               sortOrder: { type: integer }
+ *     responses:
+ *       201:
+ *         description: Created unit
+ */
+unitsRouter.post("/", async (req, res, next) => {
+  try {
+    const result = await unitSvc.createUnit(req.body);
+    if (!result.ok) {
+      const status = result.error === "code_taken" ? 409 : 400;
+      return res.status(status).json(err("VALIDATION_ERROR", unitErrorMessage(result.error)));
+    }
+    await logAudit(req.apiUserId, "unit", result.unit.id, "CREATE", result.unit);
+    res.status(201).json(ok(result.unit));
+  } catch (e) { next(e); }
+});
+
+/**
+ * @swagger
+ * /units/{id}:
+ *   put:
+ *     summary: Update measurement unit
+ *     tags: [References]
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: integer }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema: { type: object }
+ *     responses:
+ *       200:
+ *         description: Updated unit
+ *       404:
+ *         description: Not found
+ */
+unitsRouter.put("/:id", async (req, res, next) => {
+  try {
+    const id = parseId(req.params.id);
+    if (!id) return res.status(400).json(err("INVALID_ID", "id must be a positive integer"));
+    const result = await unitSvc.updateUnit(id, req.body);
+    if (!result.ok) {
+      const status = result.error === "not_found" ? 404 : result.error === "code_taken" ? 409 : 400;
+      return res.status(status).json(err(
+        status === 404 ? "NOT_FOUND" : "VALIDATION_ERROR",
+        unitErrorMessage(result.error),
+      ));
+    }
+    await logAudit(req.apiUserId, "unit", id, "UPDATE", result.unit);
+    res.json(ok(result.unit));
+  } catch (e) { next(e); }
+});
+
+/**
+ * @swagger
+ * /units/{id}:
+ *   delete:
+ *     summary: Delete measurement unit
+ *     tags: [References]
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: integer }
+ *     responses:
+ *       204:
+ *         description: Deleted
+ *       409:
+ *         description: Unit is in use
+ */
+unitsRouter.delete("/:id", async (req, res, next) => {
+  try {
+    const id = parseId(req.params.id);
+    if (!id) return res.status(400).json(err("INVALID_ID", "id must be a positive integer"));
+    const result = await unitSvc.deleteUnit(id);
+    if (!result.ok) {
+      const status = result.error === "not_found" ? 404 : result.error === "in_use" ? 409 : 400;
+      return res.status(status).json(err(
+        status === 404 ? "NOT_FOUND" : "VALIDATION_ERROR",
+        unitErrorMessage(result.error),
+      ));
+    }
+    await logAudit(req.apiUserId, "unit", id, "DELETE", { code: result.unit.code });
+    res.status(204).send();
+  } catch (e) { next(e); }
+});
+
+module.exports = { locationsRouter, manufacturersRouter, suppliersRouter, itemTypesRouter, unitsRouter };

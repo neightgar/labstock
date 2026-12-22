@@ -53,6 +53,18 @@ async function findOrCreateLocation(nameRu) {
   return created.id;
 }
 
+async function findOrCreateUnit(code) {
+  if (!code) return null;
+  const c = String(code).trim();
+  if (!c) return null;
+  const existing = await prisma.unit.findUnique({ where: { code: c } });
+  if (existing) return existing.code;
+  await prisma.unit.create({
+    data: { code: c, nameRu: c, nameEn: c, sortOrder: 1000 },
+  });
+  return c;
+}
+
 async function findOrCreateItemType(nameRu) {
   if (!nameRu) return null;
   const n = String(nameRu).trim();
@@ -73,7 +85,8 @@ async function findOrCreateItemType(nameRu) {
  * 1: Название (RU), 2: Название (EN), 3: CAS, 4: Формула,
  * 5: Производитель, 6: Кат. номер, 7: Поставщик, 8: Артикул поставщика,
  * 9: Количество, 10: Ед., 11: Мин. кол-во, 12: Место хранения,
- * 13: Срок годности, 14: Дата получения, 15: Примечания
+ * 13: Срок годности, 14: Дата получения, 15: Примечания,
+ * 16: Упаковка (объём/вес), 17: Ед. упаковки
  */
 async function importReagents(filePath, userId, workspaceId = 1) {
   const wb = new ExcelJS.Workbook();
@@ -114,6 +127,8 @@ async function importReagents(filePath, userId, workspaceId = 1) {
       expiryDate:   toDate(vals[13]),
       receivedDate: toDate(vals[14]),
       notes:        String(vals[15] || "").trim() || null,
+      packSize:     toFloat(vals[16]),
+      packUnit:     String(vals[17] || "").trim() || null,
     });
   });
 
@@ -123,6 +138,8 @@ async function importReagents(filePath, userId, workspaceId = 1) {
     const manufacturerId = await findOrCreateManufacturer(raw._manufacturer);
     const supplierId     = await findOrCreateSupplier(raw._supplier);
     const locationId     = await findOrCreateLocation(raw._location);
+    const unit           = await findOrCreateUnit(raw.unit);
+    const packUnit       = await findOrCreateUnit(raw.packUnit);
     await prisma.reagent.create({
       data: {
         nameRu: raw.nameRu,
@@ -134,7 +151,9 @@ async function importReagents(filePath, userId, workspaceId = 1) {
         supplierId,
         supplierCatalogNumber: raw.supplierCatalogNumber,
         quantity: raw.quantity,
-        unit: raw.unit,
+        unit,
+        packSize: raw.packSize,
+        packUnit,
         minQuantity: raw.minQuantity,
         locationId,
         expiryDate: raw.expiryDate,
@@ -157,7 +176,8 @@ async function importReagents(filePath, userId, workspaceId = 1) {
  * 5: Кат. номер, 6: Поставщик, 7: Артикул поставщика,
  * 8: Количество, 9: Ед., 10: Мин. кол-во, 11: Место,
  * 12: Размер, 13: Стерильный (Да/Yes), 14: Материал, 15: Объём,
- * 16: Лот, 17: Срок годности, 18: Примечания
+ * 16: Лот, 17: Срок годности, 18: Примечания,
+ * 19: Упаковка (объём/вес), 20: Ед. упаковки
  */
 async function importConsumables(filePath, userId, workspaceId = 1) {
   const wb = new ExcelJS.Workbook();
@@ -199,6 +219,8 @@ async function importConsumables(filePath, userId, workspaceId = 1) {
       lotNumber:   String(vals[16] || "").trim() || null,
       expiryDate:  toDate(vals[17]),
       notes:       String(vals[18] || "").trim() || null,
+      packSize:    toFloat(vals[19]),
+      packUnit:    String(vals[20] || "").trim() || null,
     });
   });
 
@@ -208,12 +230,15 @@ async function importConsumables(filePath, userId, workspaceId = 1) {
     const manufacturerId = await findOrCreateManufacturer(raw._manufacturer);
     const supplierId     = await findOrCreateSupplier(raw._supplier);
     const locationId     = await findOrCreateLocation(raw._location);
+    const unit           = await findOrCreateUnit(raw.unit);
+    const packUnit       = await findOrCreateUnit(raw.packUnit);
     await prisma.consumable.create({
       data: {
         nameRu: raw.nameRu, nameEn: raw.nameEn,
         typeId, manufacturerId, catalogNumber: raw.catalogNumber,
         supplierId, supplierCatalogNumber: raw.supplierCatalogNumber,
-        quantity: raw.quantity, unit: raw.unit, minQuantity: raw.minQuantity,
+        quantity: raw.quantity, unit, packSize: raw.packSize, packUnit,
+        minQuantity: raw.minQuantity,
         locationId, size: raw.size, sterile: raw.sterile,
         material: raw.material, volume: raw.volume,
         lotNumber: raw.lotNumber, expiryDate: raw.expiryDate,

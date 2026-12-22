@@ -12,6 +12,7 @@ const REAGENT_COLS = [
   "Производитель", "Кат. номер", "Поставщик", "Артикул поставщика",
   "Количество", "Ед.", "Мин. кол-во",
   "Место хранения", "Срок годности", "Дата получения", "Примечания",
+  "Упаковка", "Ед. упаковки",
 ];
 
 const CONSUMABLE_COLS = [
@@ -19,7 +20,7 @@ const CONSUMABLE_COLS = [
   "Кат. номер", "Поставщик", "Артикул поставщика",
   "Количество", "Ед.", "Мин. кол-во", "Место хранения",
   "Размер", "Стерильный", "Материал", "Объём", "Лот",
-  "Срок годности", "Примечания",
+  "Срок годности", "Примечания", "Упаковка", "Ед. упаковки",
 ];
 
 const EQUIPMENT_COLS = [
@@ -35,6 +36,7 @@ function reagentRows(items) {
     r.supplier?.name || "", r.supplierCatalogNumber || "",
     r.quantity, r.unit, r.minQuantity ?? "",
     r.location?.nameRu || "", fmtDate(r.expiryDate), fmtDate(r.receivedDate), r.notes || "",
+    r.packSize ?? "", r.packUnit || "",
   ]);
 }
 
@@ -47,6 +49,7 @@ function consumableRows(items) {
     c.location?.nameRu || "", c.size || "",
     c.sterile ? "Да" : "Нет", c.material || "", c.volume ?? "",
     c.lotNumber || "", fmtDate(c.expiryDate), c.notes || "",
+    c.packSize ?? "", c.packUnit || "",
   ]);
 }
 

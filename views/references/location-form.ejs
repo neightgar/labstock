@@ -2,6 +2,7 @@
   const isEdit = Boolean(item && item.id);
   pageTitle = isEdit ? t('references.location.editTitle') : t('references.location.newTitle');
   active = 'references';
+  referenceSection = 'locations';
   const activeChecked = item
     ? (item.isActive === true || item.isActive === 1 || item.isActive === '1' || item.isActive === 'on' || item.isActive === 'true')
     : true;
@@ -9,10 +10,10 @@
   const workspaceId = item && item.workspaceId != null ? String(item.workspaceId) : '';
   const canDelete = isEdit && usage && usage.total === 0 && (item.childrenCount || 0) === 0 && canEditLocation(item);
 %>
-<%- include('../layouts/top', { pageTitle, active }) %>
+<%- include('../layouts/top', { pageTitle, active, referenceSection }) %>
 
 <div style="margin-bottom:16px">
-  <a href="/references#locations" class="btn btn-ghost btn-sm">← <%= t('btn.back') %></a>
+  <a href="/references/locations" class="btn btn-ghost btn-sm">← <%= t('btn.back') %></a>
 </div>
 
 <% if (error) { %>
@@ -110,7 +111,7 @@
   </div>
 
   <div class="form-actions">
-    <a href="/references#locations" class="btn btn-ghost"><%= t('btn.cancel') %></a>
+    <a href="/references/locations" class="btn btn-ghost"><%= t('btn.cancel') %></a>
     <button type="submit" class="btn btn-primary"><%= t('btn.save') %></button>
   </div>
 </form>

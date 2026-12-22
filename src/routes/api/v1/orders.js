@@ -41,9 +41,8 @@ function buildPayload(body) {
     return { error: { code: "VALIDATION_ERROR", message: "quantity must be a positive integer" } };
   d.quantity = qty;
 
-  if (typeof body.unit !== "string" || !body.unit.trim())
-    return { error: { code: "VALIDATION_ERROR", message: "unit is required" } };
-  d.unit = body.unit.trim();
+  // Optional: auto-filled from the linked reagent/consumable when omitted.
+  d.unit = typeof body.unit === "string" ? body.unit.trim() : "";
 
   d.manufacturer          = body.manufacturer?.toString().trim()          || null;
   d.catalogNumber         = body.catalogNumber?.toString().trim()         || null;
@@ -106,7 +105,7 @@ router.get("/", async (req, res, next) => {
  *         application/json:
  *           schema:
  *             type: object
- *             required: [nameRu, nameEn, entityType, quantity, unit]
+ *             required: [nameRu, nameEn, entityType, quantity]
  *             properties:
  *               nameRu:        { type: string }
  *               nameEn:        { type: string }
@@ -115,7 +114,7 @@ router.get("/", async (req, res, next) => {
  *                 enum: [reagent, consumable, manual]
  *               entityId:      { type: integer }
  *               quantity:      { type: integer, minimum: 1 }
- *               unit:          { type: string }
+ *               unit:          { type: string, description: Optional package/order unit; auto-filled from the linked item when omitted }
  *               manufacturer:  { type: string }
  *               catalogNumber: { type: string }
  *               supplier:      { type: string }

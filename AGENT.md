@@ -114,7 +114,16 @@ Before writing a file from scratch, check if an analog exists in `~/Projects/hom
 * Invoice PDFs are stored in `/uploads` and linked through `Attachment` (`entityType = "order_item"`); the same file name is stored once and shared between orders — a file is unlinked only when no record references it
 * `OrderItem.comment` is a free-form note (max 2000 chars) edited in the order card; it is shown truncated under the name in the list, in the Telegram `/orders` output and in the XLSX export
 * `OrderItem.quantity` is a positive integer: enforced in the order card (`step=1` + JS check), web routes, API v1 (`type: integer`) and the Telegram order wizard
+* `OrderItem.unit` is optional and stores a free-form package/order unit (usually a `Unit.code` selected in the order card, or `""`). Orders created from a reagent/consumable auto-fill it from the linked item in `orderService.create()` when omitted; web routes, API v1 and the Telegram wizard accept an empty unit
 * Uploaded attachments normalize Cyrillic filenames with `normalizeFilename()` (`src/utils/upload.js`), because Busboy decodes multipart names as latin1; existing mojibake names are normalized on read
+
+## Units & Packaging
+
+* `Unit` is the measurement units dictionary (`src/services/unitService.js`): `code` is the unique short symbol stored in `Reagent.unit`, `Consumable.unit`, `OrderItem.unit` and the new reference fields `Reagent/Consumable.packUnit`; `nameRu`, `nameEn` and `sortOrder` are for display. Units are seeded by migration, and unknown units from XLSX imports are added automatically.
+* Reagent/consumable stock is counted in the chosen accounting `unit` (e.g. media bottles: `unit = фл`, `quantity` and `minQuantity` in bottles). Optional `packSize` + `packUnit` are reference-only (“500 мл в одном флаконе”): they are shown in cards/lists and exported, but never used in stock calculations or low-stock notifications (`quantity <= minQuantity`).
+* Units are managed at `/references/units` and via `/api/v1/units`; renaming `code` cascades to stored `unit`/`packUnit` values in a transaction, and deletion is blocked while the unit is referenced.
+* Reference sections have separate pages: `/references/locations`, `/references/manufacturers`, `/references/suppliers`, `/references/item-types`, `/references/units`. `/references` is a landing page with clickable cards; the sidebar “Warehouse references” item toggles an expandable submenu (`referenceSection` view local marks the active subsection).
+* XLSX reagent/consumable export/import appends `Упаковка` and `Ед. упаковки` after the existing columns (reagent positions 17–18, consumable 20–21).
 
 ## Updates
 

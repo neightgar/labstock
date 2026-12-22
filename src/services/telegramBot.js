@@ -917,7 +917,7 @@ async function finishOrder(chatId, user, lang, state) {
       nameEn: name,
       entityType: "consumable",
       quantity,
-      unit,
+      unit: unit || "",
       supplier: supplier || null,
       status: "ACTIVE",
       createdBy: user.id,
@@ -928,7 +928,7 @@ async function finishOrder(chatId, user, lang, state) {
   await logAudit(user.id, "order_item", record.id, "CREATE", {
     nameRu: name,
     quantity,
-    unit,
+    unit: unit || "",
     workspaceId,
     source: "telegram_bot",
   });
@@ -937,7 +937,7 @@ async function finishOrder(chatId, user, lang, state) {
   await sendTelegramMessage(chatId, bt(lang, "bot.menu.orderDone", {
     name,
     qty: quantity,
-    unit,
+    unit: unit || "\u2014",
     ws: ws ? wsName(ws, lang) : `#${workspaceId}`,
   }), { reply_markup: mainKeyboard(lang, user.role === "admin") });
 }
@@ -1328,11 +1328,11 @@ async function handleMenuStep(chatId, text, user, lang) {
   }
 
   if (state.step === "order_unit") {
-    if (!value || value.length > 16) {
+    if (value !== "-" && (!value || value.length > 16)) {
       await sendTelegramMessage(chatId, bt(lang, "bot.menu.orderAskUnit"));
       return true;
     }
-    state.data.unit = value;
+    state.data.unit = value === "-" ? "" : value;
     state.step = "order_supplier";
     await sendTelegramMessage(chatId, bt(lang, "bot.menu.orderAskSupplier"));
     return true;
@@ -1765,7 +1765,7 @@ async function handleOrders(chatId, user, lang) {
   const lines = [bt(lang, "bot.orders.title")];
 
   const renderItem = (item) => {
-    const parts = [`\u2014 ${getName(item, lang)}: ${item.quantity} ${item.unit}`];
+    const parts = [`\u2014 ${getName(item, lang)}: ${item.quantity}${item.unit ? ` ${item.unit}` : ""}`];
     if (item.supplier) parts.push(item.supplier);
     if (item.invoiceNumber) parts.push(`№${item.invoiceNumber}`);
     if (item.comment) parts.push(`\u{1F4AC} ${String(item.comment).slice(0, 40)}`);
@@ -1969,7 +1969,7 @@ async function handleFind(chatId, query, user, lang) {
     lines.push("\n" + bt(lang, "bot.find.orders"));
     orders.forEach((o) => {
       lines.push(`\u2014 ${getName(o, lang)}: ${detail(
-        `${o.quantity} ${o.unit}`,
+        `${o.quantity}${o.unit ? ` ${o.unit}` : ""}`,
         o.supplier,
         o.catalogNumber,
         o.invoiceNumber && `№${o.invoiceNumber}`,

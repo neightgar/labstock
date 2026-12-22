@@ -13,7 +13,7 @@
 <body>
 <div class="app">
 
-  <%- include('../partials/nav', { active: active }) %>
+  <%- include('../partials/nav', { active: active, referenceSection: (typeof referenceSection !== 'undefined' ? referenceSection : '') }) %>
   <div id="sidebar-overlay" class="sidebar-overlay"></div>
 
   <div class="main">

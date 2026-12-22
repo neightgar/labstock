@@ -60,8 +60,13 @@
                  step="1" min="1" inputmode="numeric" placeholder="1" required>
         </div>
         <div class="form-group">
-          <label class="form-label" for="om-unit"><%= t('orders.field.unit') %> *</label>
-          <input type="text" id="om-unit" name="unit" class="form-input" required>
+          <label class="form-label" for="om-unit"><%= t('orders.field.unit') %></label>
+          <select id="om-unit" name="unit" class="form-input">
+            <option value=""><%= t('orders.field.unitPlaceholder') %></option>
+            <% (typeof units !== 'undefined' ? units : []).forEach(function(u) { %>
+              <option value="<%= u.code %>"><%= u.code %></option>
+            <% }); %>
+          </select>
         </div>
       </div>
 
@@ -281,7 +286,18 @@
     document.getElementById('om-entityId').value              = data.entityId              || '';
     document.getElementById('om-nameRu').value                = data.nameRu                || '';
     document.getElementById('om-nameEn').value                = data.nameEn                || '';
-    document.getElementById('om-unit').value                  = data.unit                  || '';
+
+    var unitSelect = document.getElementById('om-unit');
+    var unitValue  = data.unit || '';
+    if (unitValue && !Array.prototype.some.call(unitSelect.options, function (o) { return o.value === unitValue; })) {
+      // Keep legacy/custom units editable even if they are not in the dictionary.
+      var legacyOption = document.createElement('option');
+      legacyOption.value = unitValue;
+      legacyOption.textContent = unitValue;
+      unitSelect.appendChild(legacyOption);
+    }
+    unitSelect.value = unitValue;
+
     document.getElementById('om-manufacturer').value          = data.manufacturer          || '';
     document.getElementById('om-catalogNumber').value         = data.catalogNumber         || '';
     document.getElementById('om-supplier').value              = data.supplier              || '';
@@ -423,7 +439,7 @@
 
     cells[3].className = 'cell-mono';
     cells[3].textContent = item.quantity;
-    cells[4].textContent = item.unit;
+    cells[4].textContent = item.unit || '—';
     cells[5].textContent = item.manufacturer || '—';
     cells[6].textContent = item.supplier || '—';
     cells[7].className = 'cell-mono';

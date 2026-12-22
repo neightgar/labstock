@@ -143,6 +143,9 @@
         <td>
           <span class="cell-qty <%= lowStock ? 'cell-qty-low' : '' %>"><%= item.quantity %></span>
           <span class="cell-sub"><%= item.unit %><% if (item.minQuantity != null) { %> / <%= item.minQuantity %><% } %></span>
+          <% if (item.packSize != null) { %>
+            <div class="cell-sub">1 <%= item.unit %> = <%= item.packSize %> <%= item.packUnit || '' %></div>
+          <% } %>
         </td>
         <td><%= item.locationPath || (item.location ? (currentLang === 'ru' ? item.location.nameRu : item.location.nameEn) : '—') %></td>
         <td>

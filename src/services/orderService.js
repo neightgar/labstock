@@ -49,10 +49,35 @@ function assertAccess(item, user) {
 
 // ── create ────────────────────────────────────────────────
 
+/** Use the linked item's accounting unit when the order unit was omitted. */
+async function resolveUnit(data) {
+  const explicit = typeof data.unit === "string" ? data.unit.trim() : "";
+  if (explicit) return explicit;
+  if (!data.entityId) return "";
+
+  if (data.entityType === "reagent") {
+    const item = await prisma.reagent.findUnique({
+      where: { id: data.entityId },
+      select: { unit: true },
+    });
+    return item?.unit || "";
+  }
+  if (data.entityType === "consumable") {
+    const item = await prisma.consumable.findUnique({
+      where: { id: data.entityId },
+      select: { unit: true },
+    });
+    return item?.unit || "";
+  }
+  return "";
+}
+
 async function create(data, userId, user = null) {
+  const unit = await resolveUnit(data);
   return prisma.orderItem.create({
     data: {
       ...data,
+      unit,
       status: "ACTIVE",
       createdBy: userId,
       workspaceId: resolveWorkspaceId(data, user),

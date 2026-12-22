@@ -87,12 +87,41 @@
     </div>
     <div class="field">
       <label class="field-label"><%= t('reagents.field.unit') %> *</label>
-      <input type="text" name="unit" required value="<%= item?.unit || '' %>" list="units-list" placeholder="мл, г, мкг...">
-      <datalist id="units-list">
-        <option value="кг"><option value="г"><option value="мг"><option value="мкг">
-        <option value="л"><option value="мл"><option value="мкл">
-        <option value="шт"><option value="уп"><option value="амп"><option value="фл">
-      </datalist>
+      <select name="unit" required>
+        <option value=""><%= t('reagents.field.unitPlaceholder') %></option>
+        <% (typeof units !== 'undefined' ? units : []).forEach(function(u) { %>
+          <option value="<%= u.code %>" <%= item?.unit === u.code ? 'selected' : '' %>>
+            <%= u.code %> — <%= currentLang === 'ru' ? u.nameRu : u.nameEn %>
+          </option>
+        <% }); %>
+        <% if (item?.unit && !(typeof units !== 'undefined' && units.some(function(u) { return u.code === item.unit; }))) { %>
+          <option value="<%= item.unit %>" selected><%= item.unit %></option>
+        <% } %>
+      </select>
+      <span class="field-hint"><%= t('reagents.field.unitHint') %></span>
+    </div>
+  </div>
+
+  <div class="field-row">
+    <div class="field">
+      <label class="field-label"><%= t('reagents.field.packSize') %></label>
+      <input type="number" name="packSize" step="any" min="0"
+        value="<%= item?.packSize ?? '' %>" placeholder="500">
+      <span class="field-hint"><%= t('reagents.field.packHint') %></span>
+    </div>
+    <div class="field">
+      <label class="field-label"><%= t('reagents.field.packUnit') %></label>
+      <select name="packUnit">
+        <option value=""><%= t('reagents.field.packUnitPlaceholder') %></option>
+        <% (typeof units !== 'undefined' ? units : []).forEach(function(u) { %>
+          <option value="<%= u.code %>" <%= item?.packUnit === u.code ? 'selected' : '' %>>
+            <%= u.code %> — <%= currentLang === 'ru' ? u.nameRu : u.nameEn %>
+          </option>
+        <% }); %>
+        <% if (item?.packUnit && !(typeof units !== 'undefined' && units.some(function(u) { return u.code === item.packUnit; }))) { %>
+          <option value="<%= item.packUnit %>" selected><%= item.packUnit %></option>
+        <% } %>
+      </select>
     </div>
   </div>
 

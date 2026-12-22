@@ -1,0 +1,59 @@
+<%
+  pageTitle    = t('references.locations');
+  pageSubtitle = t('references.subtitle.locations');
+  active       = 'references';
+  referenceSection = 'locations';
+%>
+<%- include('../layouts/top', { pageTitle, active, referenceSection }) %>
+
+<div class="ref-page-nav">
+  <a href="/references" class="btn btn-ghost btn-sm">← <%= t('references.allSections') %></a>
+  <a href="/references/locations/new" class="btn btn-primary btn-sm"><%= t('references.location.add') %></a>
+</div>
+
+<% if (typeof locationError !== 'undefined' && locationError) { %>
+  <div class="status-banner is-error" style="margin-bottom:12px"><%= locationError %></div>
+<% } %>
+
+<div class="ref-list" id="locations-list">
+  <% if (locations.length === 0) { %>
+    <div class="empty-text"><%= t('references.empty') %></div>
+  <% } else { %>
+    <% locations.forEach(function(loc) {
+      var editable = canEditLocation(loc);
+      var wsName = loc.workspace
+        ? (currentLang === 'en' ? (loc.workspace.nameEn || loc.workspace.nameRu) : loc.workspace.nameRu)
+        : t('references.location.common');
+    %>
+      <div class="ref-row" data-id="<%= loc.id %>" data-type="location">
+        <div class="ref-row-view" style="padding-left:<%= 8 + loc.depth * 22 %>px">
+          <span class="ref-name"><%= loc.name %></span>
+          <% if (loc.code) { %><span class="ref-badge" style="font-family:var(--font-mono)"><%= loc.code %></span><% } %>
+          <span class="ref-badge"><%= t('references.location.kind.' + loc.kind) %></span>
+          <span class="ref-badge"><%= wsName %></span>
+          <% if (!loc.isActive) { %><span class="status-badge status-decommissioned"><%= t('references.location.inactive') %></span><% } %>
+          <% if (loc.usageCount > 0) { %><span class="ref-name-alt"><%= t('references.location.used', { count: loc.usageCount }) %></span><% } %>
+          <div class="ref-actions">
+            <% if (editable) { %>
+              <a href="/references/locations/<%= loc.id %>/edit" class="med-action" title="<%= t('btn.edit') %>">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+              </a>
+              <% if (loc.childrenCount === 0 && loc.usageCount === 0) { %>
+              <form method="POST" action="/references/locations/<%= loc.id %>/delete"
+                    onsubmit="return confirm('<%= t('confirm.delete') %>')" style="display:inline">
+                <button type="submit" class="med-action danger" title="<%= t('btn.delete') %>">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
+                </button>
+              </form>
+              <% } %>
+            <% } %>
+          </div>
+        </div>
+      </div>
+    <% }); %>
+  <% } %>
+</div>
+
+<div style="padding-bottom:40px"></div>
+
+<%- include('../layouts/bottom') %>

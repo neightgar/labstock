@@ -84,6 +84,7 @@ router.use("/locations",     require("./references").locationsRouter);
 router.use("/manufacturers", require("./references").manufacturersRouter);
 router.use("/suppliers",     require("./references").suppliersRouter);
 router.use("/item-types",    require("./references").itemTypesRouter);
+router.use("/units",         require("./references").unitsRouter);
 router.use("/search",        require("./search"));
 
 // ── API-level error handler ───────────────────────────────

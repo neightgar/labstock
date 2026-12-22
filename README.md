@@ -15,6 +15,7 @@
 - **Protocols (SOP)** — rich-text editor (Quill) with version history
 - **Order list** — active/received statuses, invoice number with shared PDF attachments, free-form comments, search and Excel export
 - **Workspaces** — all users can browse every workspace; editing, creating and deleting are limited to the user's member workspaces. The header selector switches between a specific workspace and all workspaces (default: the user's workspace)
+- **Storage locations** — hierarchical tree of buildings, rooms and storage places with codes, common/workspace scope and active/inactive status; item cards show the full path
 - **Roles** — administrator and regular user
 - **Full-text search** — global FTS5 search across all entity types
 - **Sortable lists** — click column headers in Reagents, Consumables, Equipment and Orders to sort asc/desc

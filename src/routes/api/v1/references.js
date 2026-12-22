@@ -7,12 +7,30 @@
 
 const { createRouter } = require("../../../utils/router");
 const prisma = require("../../../utils/prisma");
+const locationSvc = require("../../../services/locationService");
 const { logAudit } = require("../../../middleware/audit");
 const { ok, err, parseId } = require("./_helpers");
 
 // ── Locations ─────────────────────────────────────────────
 
 const locationsRouter = createRouter();
+
+function locationError(code) {
+  return {
+    bad_name: "nameRu and nameEn are required",
+    bad_code: "code is too long",
+    bad_kind: "kind must be BUILDING, ROOM, STORAGE or OTHER",
+    bad_parent: "parentId is invalid",
+    parent_cycle: "parentId would create a cycle",
+    bad_workspace: "workspaceId is invalid",
+    forbidden: "Access denied",
+    code_taken: "code is already in use",
+    empty: "At least one field is required",
+    not_found: "Location not found",
+    in_use: "Location is in use",
+    has_children: "Location has child locations",
+  }[code] || "Location could not be saved";
+}
 
 /**
  * @swagger
@@ -26,7 +44,7 @@ const locationsRouter = createRouter();
  */
 locationsRouter.get("/", async (req, res, next) => {
   try {
-    const items = await prisma.location.findMany({ orderBy: { nameRu: "asc" } });
+    const items = await locationSvc.listDecorated(req.lang || "ru");
     res.json(ok(items));
   } catch (e) { next(e); }
 });
@@ -53,13 +71,13 @@ locationsRouter.get("/", async (req, res, next) => {
  */
 locationsRouter.post("/", async (req, res, next) => {
   try {
-    const nameRu = req.body?.nameRu?.trim();
-    const nameEn = req.body?.nameEn?.trim();
-    if (!nameRu || !nameEn)
-      return res.status(400).json(err("VALIDATION_ERROR", "nameRu and nameEn are required"));
-    const item = await prisma.location.create({ data: { nameRu, nameEn } });
-    await logAudit(req.apiUserId, "location", item.id, "CREATE", { nameRu, nameEn });
-    res.status(201).json(ok(item));
+    const result = await locationSvc.createLocation(req.body, req.user);
+    if (!result.ok) {
+      const status = result.error === "forbidden" ? 403 : 400;
+      return res.status(status).json(err(status === 403 ? "FORBIDDEN" : "VALIDATION_ERROR", locationError(result.error)));
+    }
+    await logAudit(req.apiUserId, "location", result.location.id, "CREATE", { nameRu: result.location.nameRu });
+    res.status(201).json(ok(result.location));
   } catch (e) { next(e); }
 });
 
@@ -82,14 +100,15 @@ locationsRouter.put("/:id", async (req, res, next) => {
   try {
     const id = parseId(req.params.id);
     if (!id) return res.status(400).json(err("INVALID_ID", "id must be a positive integer"));
-    const data = {};
-    if (req.body?.nameRu) data.nameRu = req.body.nameRu.trim();
-    if (req.body?.nameEn) data.nameEn = req.body.nameEn.trim();
-    if (Object.keys(data).length === 0)
-      return res.status(400).json(err("VALIDATION_ERROR", "nameRu or nameEn required"));
-    const item = await prisma.location.update({ where: { id }, data });
-    await logAudit(req.apiUserId, "location", id, "UPDATE", data);
-    res.json(ok(item));
+    const result = await locationSvc.updateLocation(id, req.body, req.user);
+    if (!result.ok) {
+      if (result.error === "not_found")
+        return res.status(404).json(err("NOT_FOUND", locationError(result.error)));
+      const status = result.error === "forbidden" ? 403 : 400;
+      return res.status(status).json(err(status === 403 ? "FORBIDDEN" : "VALIDATION_ERROR", locationError(result.error)));
+    }
+    await logAudit(req.apiUserId, "location", id, "UPDATE", { nameRu: result.location.nameRu });
+    res.json(ok(result.location));
   } catch (e) { next(e); }
 });
 
@@ -112,8 +131,17 @@ locationsRouter.delete("/:id", async (req, res, next) => {
   try {
     const id = parseId(req.params.id);
     if (!id) return res.status(400).json(err("INVALID_ID", "id must be a positive integer"));
-    await prisma.location.delete({ where: { id } });
-    await logAudit(req.apiUserId, "location", id, "DELETE", null);
+    const result = await locationSvc.deleteLocation(id, req.user);
+    if (!result.ok) {
+      const status = result.error === "not_found" ? 404
+        : result.error === "forbidden" ? 403
+          : result.error === "in_use" || result.error === "has_children" ? 409 : 400;
+      return res.status(status).json(err(
+        result.error === "not_found" ? "NOT_FOUND" : result.error === "forbidden" ? "FORBIDDEN" : "VALIDATION_ERROR",
+        locationError(result.error),
+      ));
+    }
+    await logAudit(req.apiUserId, "location", id, "DELETE", { nameRu: result.location.nameRu });
     res.status(204).send();
   } catch (e) { next(e); }
 });

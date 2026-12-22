@@ -1,67 +1,179 @@
 const { createRouter } = require("../utils/router");
 const prisma = require("../utils/prisma");
+const locationSvc = require("../services/locationService");
 const { logAudit } = require("../middleware/audit");
 const { invalidateSuppliersCache } = require("../middleware/injectLocals");
 
 const router = createRouter();
 
-// ── GET /references ───────────────────────────────────────
-router.get("/", async (req, res) => {
-  const [locations, manufacturers, suppliers, itemTypes] = await Promise.all([
-    prisma.location.findMany({ orderBy: { nameRu: "asc" } }),
-    prisma.manufacturer.findMany({ orderBy: { name: "asc" } }),
-    prisma.supplier.findMany({ orderBy: { name: "asc" } }),
-    prisma.itemType.findMany({ orderBy: { nameRu: "asc" } }),
+function locationErrorKey(code) {
+  return {
+    bad_name:      "references.location.error.badName",
+    bad_code:      "references.location.error.badCode",
+    bad_kind:      "references.location.error.badKind",
+    bad_parent:    "references.location.error.badParent",
+    parent_cycle:  "references.location.error.parentCycle",
+    bad_workspace: "references.location.error.badWorkspace",
+    forbidden:     "references.location.error.forbidden",
+    code_taken:    "references.location.error.codeTaken",
+    empty:         "references.location.error.empty",
+    not_found:     "references.location.error.notFound",
+    in_use:        "references.location.error.inUse",
+    has_children:  "references.location.error.hasChildren",
+  }[code] || "references.location.error.generic";
+}
+
+async function renderLocationForm(req, res, { item = null, error = null, status = 200 } = {}) {
+  const id = item?.id ? Number(item.id) : null;
+  const [parentOptions, workspaceOptions, usage] = await Promise.all([
+    locationSvc.getParentOptions(req.user, req.lang || "ru", id),
+    locationSvc.getAllowedWorkspaces(req.user),
+    id ? locationSvc.getUsageForLocation(id) : Promise.resolve(null),
   ]);
 
-  res.render("references/index", { locations, manufacturers, suppliers, itemTypes });
+  res.status(status).render("references/location-form", {
+    item,
+    parentOptions,
+    workspaceOptions,
+    usage,
+    error,
+  });
+}
+
+// ── GET /references ───────────────────────────────────────
+router.get("/", async (req, res, next) => {
+  try {
+    const [locations, manufacturers, suppliers, itemTypes] = await Promise.all([
+      locationSvc.listDecorated(res.locals.currentLang, { withUsage: true }),
+      prisma.manufacturer.findMany({ orderBy: { name: "asc" } }),
+      prisma.supplier.findMany({ orderBy: { name: "asc" } }),
+      prisma.itemType.findMany({ orderBy: { nameRu: "asc" } }),
+    ]);
+
+    res.render("references/index", {
+      locations,
+      manufacturers,
+      suppliers,
+      itemTypes,
+      locationError: req.query.error ? res.locals.t(locationErrorKey(req.query.error)) : null,
+    });
+  } catch (err) { next(err); }
 });
 
 // ════════════════════════════════════════════════════════
 // Locations
 // ════════════════════════════════════════════════════════
 
-router.post("/api/locations", async (req, res) => {
-  const { nameRu, nameEn } = req.body || {};
-  if (!nameRu || !nameEn) return res.status(400).json({ error: "nameRu and nameEn required" });
+router.get("/locations/new", async (req, res, next) => {
+  try {
+    await renderLocationForm(req, res, { item: null });
+  } catch (err) { next(err); }
+});
 
-  const location = await prisma.location.create({ data: { nameRu, nameEn } });
-  await logAudit(req.user.id, "location", location.id, "CREATE", { nameRu, nameEn });
-  res.json(location);
+router.get("/locations/:id/edit", async (req, res, next) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    const location = await locationSvc.findById(id);
+    if (!location) return res.status(404).render("error", { code: 404, message: res.locals.t("error.404") });
+    if (!locationSvc.canEditLocation(req.user, location)) {
+      return res.status(403).render("error", { code: 403, message: res.locals.t("error.403") });
+    }
+    await renderLocationForm(req, res, { item: location });
+  } catch (err) { next(err); }
+});
+
+router.post("/locations", async (req, res, next) => {
+  try {
+    const body = { ...req.body, isActive: ["1", "on", "true"].includes(String(req.body?.isActive)) };
+    const result = await locationSvc.createLocation(body, req.user);
+    if (!result.ok) {
+      return renderLocationForm(req, res, {
+        item: req.body,
+        error: res.locals.t(locationErrorKey(result.error)),
+        status: result.error === "forbidden" ? 403 : 400,
+      });
+    }
+    await logAudit(req.user.id, "location", result.location.id, "CREATE", {
+      nameRu: result.location.nameRu,
+      nameEn: result.location.nameEn,
+      code: result.location.code,
+      kind: result.location.kind,
+      parentId: result.location.parentId,
+      workspaceId: result.location.workspaceId,
+    });
+    res.redirect("/references#locations");
+  } catch (err) { next(err); }
+});
+
+router.post("/locations/:id", async (req, res, next) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    const existing = await locationSvc.findById(id);
+    if (!existing) return res.status(404).render("error", { code: 404, message: res.locals.t("error.404") });
+
+    const body = { ...req.body, isActive: ["1", "on", "true"].includes(String(req.body?.isActive)) };
+    const result = await locationSvc.updateLocation(id, body, req.user);
+    if (!result.ok) {
+      return renderLocationForm(req, res, {
+        item: { ...existing, ...body, id },
+        error: res.locals.t(locationErrorKey(result.error)),
+        status: result.error === "forbidden" ? 403 : 400,
+      });
+    }
+    await logAudit(req.user.id, "location", id, "UPDATE", { before: result.before, after: result.location });
+    res.redirect("/references#locations");
+  } catch (err) { next(err); }
+});
+
+router.post("/locations/:id/delete", async (req, res, next) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    const result = await locationSvc.deleteLocation(id, req.user);
+    if (!result.ok) {
+      return res.redirect(`/references?error=${encodeURIComponent(result.error)}#locations`);
+    }
+    await logAudit(req.user.id, "location", id, "DELETE", {
+      nameRu: result.location.nameRu,
+      code: result.location.code,
+    });
+    res.redirect("/references#locations");
+  } catch (err) { next(err); }
+});
+
+router.post("/api/locations", async (req, res) => {
+  const result = await locationSvc.createLocation(req.body, req.user);
+  if (!result.ok) {
+    return res.status(result.error === "forbidden" ? 403 : 400).json({
+      error: res.locals.t(locationErrorKey(result.error)),
+    });
+  }
+  await logAudit(req.user.id, "location", result.location.id, "CREATE", { nameRu: result.location.nameRu });
+  res.json(result.location);
 });
 
 router.put("/api/locations/:id", async (req, res) => {
-  const id = parseInt(req.params.id);
-  const { nameRu, nameEn } = req.body || {};
-  if (!nameRu || !nameEn) return res.status(400).json({ error: "nameRu and nameEn required" });
-
-  const location = await prisma.location.update({ where: { id }, data: { nameRu, nameEn } });
-  await logAudit(req.user.id, "location", id, "UPDATE", { nameRu, nameEn });
-  res.json(location);
+  const id = parseInt(req.params.id, 10);
+  const result = await locationSvc.updateLocation(id, req.body, req.user);
+  if (!result.ok) {
+    return res.status(result.error === "forbidden" ? 403 : 400).json({
+      error: res.locals.t(locationErrorKey(result.error)),
+    });
+  }
+  await logAudit(req.user.id, "location", id, "UPDATE", { nameRu: result.location.nameRu });
+  res.json(result.location);
 });
 
 router.delete("/api/locations/:id", async (req, res) => {
-  const id = parseInt(req.params.id);
-
-  const usageCount = await countLocationUsage(id);
-  if (usageCount > 0) {
-    return res.status(409).json({ error: res.locals.t("references.inUse") });
+  const id = parseInt(req.params.id, 10);
+  const result = await locationSvc.deleteLocation(id, req.user);
+  if (!result.ok) {
+    return res.status(result.error === "in_use" || result.error === "has_children" ? 409 : 400).json({
+      error: res.locals.t(locationErrorKey(result.error)),
+    });
   }
-
-  const existing = await prisma.location.findUnique({ where: { id } });
-  await prisma.location.delete({ where: { id } });
-  await logAudit(req.user.id, "location", id, "DELETE", existing ? { nameRu: existing.nameRu } : null);
+  await logAudit(req.user.id, "location", id, "DELETE", { nameRu: result.location.nameRu });
   res.json({ ok: true });
 });
-
-async function countLocationUsage(id) {
-  const [r, c, e] = await Promise.all([
-    prisma.reagent.count({ where: { locationId: id, deletedAt: null } }),
-    prisma.consumable.count({ where: { locationId: id, deletedAt: null } }),
-    prisma.equipment.count({ where: { locationId: id, deletedAt: null } }),
-  ]);
-  return r + c + e;
-}
 
 // ════════════════════════════════════════════════════════
 // Manufacturers

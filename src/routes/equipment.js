@@ -8,6 +8,7 @@ const { importEquipment } = require("../services/importService");
 const { logAudit } = require("../middleware/audit");
 const { upload, normalizeFilename } = require("../utils/upload");
 const { assertEditAccess, resolveCreateWorkspaceId } = require("../utils/workspaceAccess");
+const locationSvc = require("../services/locationService");
 const { generateQr } = require("../services/qrcode");
 
 const router = createRouter();
@@ -46,9 +47,12 @@ function buildPayload(body) {
   return { data };
 }
 
-async function loadRefs() {
+async function loadRefs(req, { allLocations = false, includeLocationId = null } = {}) {
   const [locations, manufacturers, suppliers] = await Promise.all([
-    prisma.location.findMany({ orderBy: { nameRu: "asc" } }),
+    locationSvc.getSelectableOptions(req.user, req.lang || "ru", {
+      all: allLocations,
+      includeIds: includeLocationId ? [includeLocationId] : [],
+    }),
     prisma.manufacturer.findMany({ orderBy: { name: "asc" } }),
     prisma.supplier.findMany({ orderBy: { name: "asc" } }),
   ]);
@@ -60,10 +64,15 @@ async function loadRefs() {
 router.get("/", async (req, res, next) => {
   try {
     const { search = "", locationId = "", manufacturerId = "", status = "", page = "1", sort = "", dir = "" } = req.query;
-    const [result, refs] = await Promise.all([
+    const [result, refs, pathMap] = await Promise.all([
       svc.findMany({ page: Math.max(1, parseInt(page) || 1), limit: 30, search, locationId, manufacturerId, status, sort, dir }, req.user),
-      loadRefs(),
+      loadRefs(req, { allLocations: true }),
+      locationSvc.getPathMap(req.lang || "ru"),
     ]);
+    result.items = result.items.map((item) => ({
+      ...item,
+      locationPath: item.locationId ? pathMap.get(item.locationId) || null : null,
+    }));
     res.render("equipment/index", { ...result, ...refs, query: req.query });
   } catch (err) { next(err); }
 });
@@ -72,7 +81,7 @@ router.get("/", async (req, res, next) => {
 
 router.get("/new", async (req, res, next) => {
   try {
-    const refs = await loadRefs();
+    const refs = await loadRefs(req);
     res.render("equipment/form", { item: null, error: null, ...refs, VALID_STATUSES: svc.VALID_STATUSES });
   } catch (err) { next(err); }
 });
@@ -82,7 +91,7 @@ router.get("/new", async (req, res, next) => {
 router.post("/", async (req, res, next) => {
   try {
     const { data, error } = buildPayload(req.body);
-    const refs = await loadRefs();
+    const refs = await loadRefs(req, { includeLocationId: req.body?.locationId });
     if (error) return res.render("equipment/form", { item: null, error, ...refs, VALID_STATUSES: svc.VALID_STATUSES });
     const item = await svc.create({ ...data, createdBy: req.user.id }, req.user);
     await logAudit(req.user.id, "equipment", item.id, "CREATE", data);
@@ -157,12 +166,14 @@ router.get("/:id/qr", async (req, res, next) => {
 router.get("/:id", async (req, res, next) => {
   try {
     const id = parseInt(req.params.id);
-    const [item, rawAttachments] = await Promise.all([
+    const [item, rawAttachments, pathMap] = await Promise.all([
       svc.findById(id, req.user),
       prisma.attachment.findMany({ where: { entityType: "equipment", entityId: id }, orderBy: { uploadedAt: "desc" } }),
+      locationSvc.getPathMap(req.lang || "ru"),
     ]);
     const attachments = rawAttachments.map((att) => ({ ...att, filename: normalizeFilename(att.filename) }));
     if (!item) return res.status(404).render("error", { code: 404, message: res.locals.t("error.404") });
+    const locationPath = item.locationId ? pathMap.get(item.locationId) || null : null;
 
     // Generate QR data URL for inline display
     const proto   = req.headers["x-forwarded-proto"] || req.protocol;
@@ -174,7 +185,7 @@ router.get("/:id", async (req, res, next) => {
       qrDataUrl = await generateQrDataUrl(id, baseUrl);
     } catch (_) { /* ignore */ }
 
-    res.render("equipment/show", { item, attachments, qrDataUrl });
+    res.render("equipment/show", { item, attachments, qrDataUrl, locationPath });
   } catch (err) { next(err); }
 });
 
@@ -183,10 +194,13 @@ router.get("/:id", async (req, res, next) => {
 router.get("/:id/edit", async (req, res, next) => {
   try {
     const id = parseInt(req.params.id);
-    const [item, refs] = await Promise.all([svc.findById(id, req.user), loadRefs()]);
+    const [item, refs] = await Promise.all([svc.findById(id, req.user), loadRefs(req)]);
     if (!item) return res.status(404).render("error", { code: 404, message: res.locals.t("error.404") });
     assertEditAccess(item, req.user);
-    res.render("equipment/form", { item, error: null, ...refs, VALID_STATUSES: svc.VALID_STATUSES });
+    const locations = item.locationId
+      ? await locationSvc.getSelectableOptions(req.user, req.lang || "ru", { includeIds: [item.locationId] })
+      : refs.locations;
+    res.render("equipment/form", { item, error: null, ...refs, locations, VALID_STATUSES: svc.VALID_STATUSES });
   } catch (err) { next(err); }
 });
 
@@ -200,7 +214,7 @@ router.post("/:id", async (req, res, next) => {
     assertEditAccess(before, req.user);
 
     const { data, error } = buildPayload(req.body);
-    const refs = await loadRefs();
+    const refs = await loadRefs(req, { includeLocationId: req.body?.locationId || before.locationId });
     if (error) {
       return res.render("equipment/form", { item: before, error, ...refs, VALID_STATUSES: svc.VALID_STATUSES });
     }

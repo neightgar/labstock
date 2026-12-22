@@ -46,23 +46,7 @@ document.querySelectorAll('[data-cancel-add]').forEach((btn) => {
   });
 });
 
-// ── Save new location ─────────────────────────────────────
-
-document.querySelector('[data-save-add="location"]').addEventListener('click', async () => {
-  const nameRu = document.getElementById('loc-nameRu').value.trim();
-  const nameEn = document.getElementById('loc-nameEn').value.trim();
-  if (!nameRu || !nameEn) return showFeedback('Заполните оба поля', true);
-
-  try {
-    const loc = await apiFetch(API.location, 'POST', { nameRu, nameEn });
-    addRow('locations-list', buildLocationRow(loc));
-    document.getElementById('loc-nameRu').value = '';
-    document.getElementById('loc-nameEn').value = '';
-    document.getElementById('add-location').hidden = true;
-    document.querySelector('[data-open-add="location"]').hidden = false;
-    showFeedback('Добавлено');
-  } catch (e) { showFeedback(e.message, true); }
-});
+// Locations use the dedicated card page (/references/locations/new).
 
 // ── Save new manufacturer ─────────────────────────────────
 

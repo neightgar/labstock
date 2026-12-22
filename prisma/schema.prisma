@@ -10,14 +10,27 @@ datasource db {
 // ─── Справочники ───────────────────────────────────────────────────────────
 
 model Location {
-  id     Int    @id @default(autoincrement())
-  nameRu String @map("name_ru")
-  nameEn String @map("name_en")
+  id          Int      @id @default(autoincrement())
+  code        String?  @unique
+  nameRu      String   @map("name_ru")
+  nameEn      String   @map("name_en")
+  kind        String   @default("OTHER") @map("kind")
+  parentId    Int?     @map("parent_id")
+  parent      Location?  @relation("LocationTree", fields: [parentId], references: [id], onDelete: SetNull)
+  children    Location[] @relation("LocationTree")
+  workspaceId Int?     @map("workspace_id")
+  workspace   Workspace? @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+  address     String?
+  notes       String?
+  isActive    Boolean  @default(true) @map("is_active")
+  sortOrder   Int      @default(0) @map("sort_order")
 
   reagents    Reagent[]
   consumables Consumable[]
   equipment   Equipment[]
 
+  @@index([parentId])
+  @@index([workspaceId])
   @@map("locations")
 }
 
@@ -325,6 +338,7 @@ model Workspace {
   equipment   Equipment[]
   protocols   Protocol[]
   orderItems  OrderItem[]
+  locations   Location[]
 
   @@map("workspaces")
 }

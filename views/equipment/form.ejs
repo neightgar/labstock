@@ -72,7 +72,7 @@
         <option value="">— <%= t('reagents.field.location') %> —</option>
         <% locations.forEach(loc => { %>
           <option value="<%= loc.id %>" <%= item?.locationId === loc.id ? 'selected' : '' %>>
-            <%= currentLang === 'ru' ? loc.nameRu : loc.nameEn %>
+            <%= loc.label %>
           </option>
         <% }) %>
       </select>

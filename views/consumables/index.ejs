@@ -50,7 +50,7 @@
       <option value=""><%= t('reagents.allLocations') %></option>
       <% locations.forEach(loc => { %>
         <option value="<%= loc.id %>" <%= query.locationId == loc.id ? 'selected' : '' %>>
-          <%= currentLang === 'ru' ? loc.nameRu : loc.nameEn %>
+          <%= loc.label %>
         </option>
       <% }) %>
     </select>
@@ -144,7 +144,7 @@
           <span class="cell-qty <%= lowStock ? 'cell-qty-low' : '' %>"><%= item.quantity %></span>
           <span class="cell-sub"><%= item.unit %><% if (item.minQuantity != null) { %> / <%= item.minQuantity %><% } %></span>
         </td>
-        <td><%= item.location ? (currentLang === 'ru' ? item.location.nameRu : item.location.nameEn) : '—' %></td>
+        <td><%= item.locationPath || (item.location ? (currentLang === 'ru' ? item.location.nameRu : item.location.nameEn) : '—') %></td>
         <td>
           <% if (item.expiryDate) { %>
             <span class="<%= expired ? 'text-danger' : expSoon ? 'text-warn' : '' %>">

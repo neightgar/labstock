@@ -111,7 +111,7 @@
     <div class="detail-field">
       <span class="detail-label"><%= t('reagents.field.location') %></span>
       <span class="detail-value">
-        <%= item.location ? (currentLang === 'ru' ? item.location.nameRu : item.location.nameEn) : '—' %>
+        <%= locationPath || (item.location ? (currentLang === 'ru' ? item.location.nameRu : item.location.nameEn) : '—') %>
       </span>
     </div>
     <div class="detail-field">

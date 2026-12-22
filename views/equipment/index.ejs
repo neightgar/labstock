@@ -48,7 +48,7 @@
       <option value=""><%= t('reagents.allLocations') %></option>
       <% locations.forEach(loc => { %>
         <option value="<%= loc.id %>" <%= query.locationId == loc.id ? 'selected' : '' %>>
-          <%= currentLang === 'ru' ? loc.nameRu : loc.nameEn %>
+          <%= loc.label %>
         </option>
       <% }) %>
     </select>
@@ -119,7 +119,7 @@
         <td class="cell-mono"><%= item.model || '—' %></td>
         <td><%= item.manufacturer?.name || '—' %></td>
         <td class="cell-mono"><%= item.serialNumber || '—' %></td>
-        <td><%= item.location ? (currentLang === 'ru' ? item.location.nameRu : item.location.nameEn) : '—' %></td>
+        <td><%= item.locationPath || (item.location ? (currentLang === 'ru' ? item.location.nameRu : item.location.nameEn) : '—') %></td>
         <td>
           <span class="status-badge <%= STATUS_CSS[item.status] %>">
             <%= t(STATUS_KEYS[item.status] || 'equipment.status.working') %>

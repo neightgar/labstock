@@ -1,5 +1,6 @@
 const prisma = require("../utils/prisma");
 const { canEditWorkspace } = require("../utils/workspaceAccess");
+const { canEditLocation } = require("../services/locationService");
 
 // Suppliers feed the order modal on every page, so avoid hitting the DB on
 // every single request. The cache is short-lived and explicitly invalidated
@@ -31,6 +32,8 @@ async function injectLocals(req, res, next) {
   // Used by EJS views to hide edit/delete controls outside the user's workspaces.
   res.locals.canEditWorkspace = (workspaceId) =>
     Boolean(req.user) && canEditWorkspace(req.user, workspaceId);
+  res.locals.canEditLocation = (location) =>
+    Boolean(req.user) && canEditLocation(req.user, location);
 
   next();
 }

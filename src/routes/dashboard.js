@@ -8,10 +8,12 @@ const EXPIRY_SOON_DAYS = 30;
 // ── GET / ─────────────────────────────────────────────────
 router.get("/", async (req, res, next) => {
   try {
-    const now       = new Date();
-    const soonLimit = new Date(now.getTime() + EXPIRY_SOON_DAYS * 24 * 60 * 60 * 1000);
-    const nowIso    = now.toISOString();
-    const soonIso   = soonLimit.toISOString();
+    const now         = new Date();
+    const soonLimit   = new Date(now.getTime() + EXPIRY_SOON_DAYS * 24 * 60 * 60 * 1000);
+    // Prisma stores SQLite DateTime columns as integer milliseconds since epoch.
+    // Comparing them with an ISO string would make every integer < text (always true).
+    const nowMs       = now.getTime();
+    const soonLimitMs = soonLimit.getTime();
 
     const user = req.user;
     const wsId = user?.activeWorkspaceId ?? null;
@@ -56,7 +58,7 @@ router.get("/", async (req, res, next) => {
       WHERE deleted_at IS NULL AND expiry_date IS NOT NULL AND expiry_date < ? ${wsFilter}
       ORDER BY expiry_date
       LIMIT 50
-    `, ...(wsId !== null ? [nowIso, wsId, nowIso, wsId] : [nowIso, nowIso]));
+    `, ...(wsId !== null ? [nowMs, wsId, nowMs, wsId] : [nowMs, nowMs]));
 
     // ── Expiring soon (today <= expiryDate <= +30 days) ─
     const expiringSoonItems = await prisma.$queryRawUnsafe(`
@@ -72,8 +74,8 @@ router.get("/", async (req, res, next) => {
       ORDER BY expiry_date
       LIMIT 50
     `, ...(wsId !== null
-      ? [nowIso, soonIso, wsId, nowIso, soonIso, wsId]
-      : [nowIso, soonIso, nowIso, soonIso]));
+      ? [nowMs, soonLimitMs, wsId, nowMs, soonLimitMs, wsId]
+      : [nowMs, soonLimitMs, nowMs, soonLimitMs]));
 
     // Workspace map for admin "all data" view
     const allWorkspaces = await prisma.workspace.findMany({ orderBy: { id: "asc" } });

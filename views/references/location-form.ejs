@@ -6,9 +6,8 @@
   const activeChecked = item
     ? (item.isActive === true || item.isActive === 1 || item.isActive === '1' || item.isActive === 'on' || item.isActive === 'true')
     : true;
-  const parentId = item && item.parentId != null ? String(item.parentId) : '';
   const workspaceId = item && item.workspaceId != null ? String(item.workspaceId) : '';
-  const canDelete = isEdit && usage && usage.total === 0 && (item.childrenCount || 0) === 0 && canEditLocation(item);
+  const canDelete = isEdit && usage && usage.total === 0 && canEditLocation(item);
 %>
 <%- include('../layouts/top', { pageTitle, active, referenceSection }) %>
 
@@ -31,64 +30,50 @@
     </div>
     <div class="field">
       <label class="field-label"><%= t('references.nameEn') %> *</label>
-      <input type="text" name="nameEn" required maxlength="200"
-             value="<%= item?.nameEn || '' %>" placeholder="Freezer −20 °C #1">
+      <input type="text" name="nameEn" id="loc-nameEn" required maxlength="200"
+             value="<%= item?.nameEn || '' %>" placeholder="Freezer -20 °C #1">
     </div>
   </div>
 
   <div class="field-row">
     <div class="field">
-      <label class="field-label"><%= t('references.location.code') %></label>
-      <input type="text" name="code" maxlength="64"
-             value="<%= item?.code || '' %>" placeholder="K2-305-FZ1">
-      <span class="field-hint"><%= t('references.location.codeHint') %></span>
+      <label class="field-label"><%= t('references.location.building') %> *</label>
+      <input type="text" name="building" id="loc-building" required maxlength="50"
+             value="<%= item?.building || '' %>" placeholder="<%= t('references.location.buildingPlaceholder') %>">
     </div>
     <div class="field">
-      <label class="field-label"><%= t('references.location.kindLabel') %></label>
-      <select name="kind">
-        <% ['BUILDING', 'ROOM', 'STORAGE', 'OTHER'].forEach(function(kind) { %>
-          <option value="<%= kind %>" <%= (item?.kind || 'OTHER') === kind ? 'selected' : '' %>>
-            <%= t('references.location.kind.' + kind) %>
-          </option>
-        <% }); %>
-      </select>
+      <label class="field-label"><%= t('references.location.room') %> *</label>
+      <input type="text" name="room" id="loc-room" required maxlength="50"
+             value="<%= item?.room || '' %>" placeholder="<%= t('references.location.roomPlaceholder') %>">
     </div>
   </div>
 
-  <div class="field-row">
-    <div class="field">
-      <label class="field-label"><%= t('references.location.parent') %></label>
-      <select name="parentId">
-        <option value="">— <%= t('references.location.noParent') %> —</option>
-        <% parentOptions.forEach(function(loc) { %>
-          <option value="<%= loc.id %>" <%= parentId === String(loc.id) ? 'selected' : '' %>>
-            <%= '— '.repeat(loc.depth) %><%= loc.label %>
-          </option>
-        <% }); %>
-      </select>
-      <span class="field-hint"><%= t('references.location.parentHint') %></span>
+  <div class="field">
+    <label class="field-label" for="loc-code"><%= t('references.location.code') %></label>
+    <div style="display:flex;gap:8px;align-items:center">
+      <input type="text" name="code" id="loc-code" maxlength="64" autocomplete="off"
+             value="<%= item?.code || '' %>" placeholder="B113-204-F" style="flex:1">
+      <button type="button" class="btn btn-ghost btn-sm" id="loc-code-generate">
+        <%= t('references.location.generateCode') %>
+      </button>
     </div>
-    <div class="field">
-      <label class="field-label"><%= t('references.location.workspace') %></label>
-      <select name="workspaceId">
-        <option value="" <%= workspaceId === '' ? 'selected' : '' %>><%= t('references.location.common') %></option>
-        <% workspaceOptions.forEach(function(ws) { %>
-          <option value="<%= ws.id %>" <%= workspaceId === String(ws.id) ? 'selected' : '' %>>
-            <%= currentLang === 'en' ? (ws.nameEn || ws.nameRu) : ws.nameRu %>
-          </option>
-        <% }); %>
-      </select>
-      <span class="field-hint"><%= t('references.location.workspaceHint') %></span>
-    </div>
+    <span class="field-hint"><%= t('references.location.codeHint') %></span>
+  </div>
+
+  <div class="field">
+    <label class="field-label"><%= t('references.location.workspace') %></label>
+    <select name="workspaceId">
+      <option value="" <%= workspaceId === '' ? 'selected' : '' %>><%= t('references.location.common') %></option>
+      <% workspaceOptions.forEach(function(ws) { %>
+        <option value="<%= ws.id %>" <%= workspaceId === String(ws.id) ? 'selected' : '' %>>
+          <%= currentLang === 'en' ? (ws.nameEn || ws.nameRu) : ws.nameRu %>
+        </option>
+      <% }); %>
+    </select>
+    <span class="field-hint"><%= t('references.location.workspaceHint') %></span>
   </div>
 
   <p class="form-section-title" style="margin-top:4px"><%= t('references.location.section.details') %></p>
-
-  <div class="field">
-    <label class="field-label"><%= t('references.location.address') %></label>
-    <input type="text" name="address" maxlength="300"
-           value="<%= item?.address || '' %>" placeholder="<%= t('references.location.addressPlaceholder') %>">
-  </div>
 
   <div class="field">
     <label class="field-label"><%= t('references.location.notes') %></label>
@@ -116,6 +101,49 @@
   </div>
 </form>
 
+<script>
+(function () {
+  var building = document.getElementById('loc-building');
+  var room = document.getElementById('loc-room');
+  var nameEn = document.getElementById('loc-nameEn');
+  var code = document.getElementById('loc-code');
+  var regenerate = document.getElementById('loc-code-generate');
+  if (!building || !room || !nameEn || !code) return;
+
+  function generate() {
+    var b = String(building.value || '').trim().replace(/\s+/g, '').replace(/^[Bb](?=\d)/, '');
+    var r = String(room.value || '').trim().replace(/\s+/g, '');
+    var en = String(nameEn.value || '').trim();
+    var latin = en.match(/[A-Za-z]/);
+    var letter = (latin ? latin[0] : en.charAt(0)).toUpperCase();
+    if (!b || !r || !letter) return '';
+    return 'B' + b + '-' + r + '-' + letter;
+  }
+
+  var initialGenerated = generate();
+  var hasPlaceData = Boolean(building.value.trim() && room.value.trim());
+  // Existing custom codes (with building/room already filled) stay editable and are not overwritten.
+  var touched = Boolean(code.value.trim()) && hasPlaceData && code.value.trim() !== initialGenerated;
+
+  function sync() {
+    if (touched) return;
+    code.value = generate();
+  }
+
+  [building, room, nameEn].forEach(function (el) {
+    el.addEventListener('input', sync);
+  });
+  code.addEventListener('input', function () { touched = code.value.trim() !== ''; });
+  if (regenerate) {
+    regenerate.addEventListener('click', function () {
+      touched = false;
+      code.value = generate();
+      code.focus();
+    });
+  }
+}());
+</script>
+
 <% if (isEdit) { %>
   <div class="settings-card" style="max-width:760px;margin-top:20px">
     <h2 class="settings-card-title"><%= t('references.location.usageTitle') %></h2>
@@ -129,9 +157,6 @@
       <div><%= t('references.location.usageEquipment', { count: usage ? usage.equipment : 0 }) %>
         <% if (usage && usage.equipment > 0) { %> · <a href="/equipment?locationId=<%= item.id %>" class="link-subtle"><%= t('btn.view') %></a><% } %>
       </div>
-      <% if (item.childrenCount > 0) { %>
-        <div><%= t('references.location.usageChildren', { count: item.childrenCount }) %></div>
-      <% } %>
     </div>
     <% if (canDelete) { %>
       <form method="post" action="/references/locations/<%= item.id %>/delete" style="margin-top:16px"
@@ -141,5 +166,7 @@
     <% } %>
   </div>
 <% } %>
+
+<%- include('../layouts/bottom') %>
 
 <%- include('../layouts/bottom') %>

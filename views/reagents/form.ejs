@@ -91,7 +91,7 @@
         <option value=""><%= t('reagents.field.unitPlaceholder') %></option>
         <% (typeof units !== 'undefined' ? units : []).forEach(function(u) { %>
           <option value="<%= u.code %>" <%= item?.unit === u.code ? 'selected' : '' %>>
-            <%= u.code %> — <%= currentLang === 'ru' ? u.nameRu : u.nameEn %>
+            <%= u.code %>
           </option>
         <% }); %>
         <% if (item?.unit && !(typeof units !== 'undefined' && units.some(function(u) { return u.code === item.unit; }))) { %>
@@ -115,7 +115,7 @@
         <option value=""><%= t('reagents.field.packUnitPlaceholder') %></option>
         <% (typeof units !== 'undefined' ? units : []).forEach(function(u) { %>
           <option value="<%= u.code %>" <%= item?.packUnit === u.code ? 'selected' : '' %>>
-            <%= u.code %> — <%= currentLang === 'ru' ? u.nameRu : u.nameEn %>
+            <%= u.code %>
           </option>
         <% }); %>
         <% if (item?.packUnit && !(typeof units !== 'undefined' && units.some(function(u) { return u.code === item.packUnit; }))) { %>

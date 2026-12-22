@@ -1,8 +1,10 @@
 /**
- * Hierarchical storage locations.
+ * Storage locations.
  *
- * A location is a tree node: BUILDING → ROOM → STORAGE (plus OTHER for
- * legacy rows). Common locations have workspaceId = null; workspace-specific
+ * A location is described by its building, room, names and a code. The code is
+ * generated automatically as B<building>-<room>-<first Latin letter of nameEn>
+ * (e.g. B113-204-F for Freezer in building 113, room 204) and can be edited
+ * manually. Common locations have workspaceId = null; workspace-specific
  * locations are visible to everyone but editable only by their members
  * (administrators may edit everything).
  */
@@ -10,7 +12,19 @@ const prisma = require("../utils/prisma");
 const { memberWorkspaceIds } = require("../utils/workspaceAccess");
 const { t } = require("../i18n");
 
-const KINDS = ["BUILDING", "ROOM", "STORAGE", "OTHER"];
+const LOCATION_SELECT = {
+  id: true,
+  code: true,
+  nameRu: true,
+  nameEn: true,
+  building: true,
+  room: true,
+  workspaceId: true,
+  notes: true,
+  isActive: true,
+  sortOrder: true,
+  workspace: { select: { id: true, nameRu: true, nameEn: true } },
+};
 
 function canEditLocation(user, location) {
   if (!user) return false;
@@ -19,63 +33,36 @@ function canEditLocation(user, location) {
   return memberWorkspaceIds(user).includes(Number(location.workspaceId));
 }
 
-function sortNodes(a, b) {
-  const order = (a.sortOrder || 0) - (b.sortOrder || 0);
-  if (order !== 0) return order;
-  return String(a.nameRu).localeCompare(String(b.nameRu));
+/**
+ * B[building number]-[room number]-[first letter of the English place name].
+ * Returns null when one of the parts is missing.
+ */
+function generateLocationCode({ building, room, nameEn } = {}) {
+  const compact = (value) => String(value || "").trim().replace(/\s+/g, "");
+  const buildingPart = compact(building).replace(/^[Bb](?=\d)/, "");
+  const roomPart = compact(room);
+  const englishName = String(nameEn || "").trim();
+  const latin = englishName.match(/[A-Za-z]/);
+  const letter = (latin ? latin[0] : englishName.charAt(0)).toUpperCase();
+
+  if (!buildingPart || !roomPart || !letter) return null;
+  return `B${buildingPart}-${roomPart}-${letter}`;
 }
 
-function treeList(rows, lang = "ru") {
-  const byId = new Map(rows.map((row) => [row.id, row]));
-  const children = new Map();
-  const roots = [];
+function decorateLocation(row, lang = "ru") {
+  const localizedName = lang === "en" ? (row.nameEn || row.nameRu) : row.nameRu;
+  const code = row.code ? `(${row.code})` : "";
+  const inactive = row.isActive ? "" : ` · ${t(lang, "references.location.inactive")}`;
+  const label = [localizedName, code].filter(Boolean).join(" ") + inactive;
 
-  for (const row of rows) {
-    if (row.parentId && byId.has(row.parentId) && row.parentId !== row.id) {
-      if (!children.has(row.parentId)) children.set(row.parentId, []);
-      children.get(row.parentId).push(row);
-    } else {
-      roots.push(row);
-    }
-  }
-
-  const result = [];
-  const visited = new Set();
-  const inactiveLabel = t(lang, "references.location.inactive");
-
-  function add(node, depth, chain) {
-    if (visited.has(node.id)) return;
-    visited.add(node.id);
-
-    const path = [...chain, node];
-    const pathRu = path.map((part) => part.nameRu).join(" → ");
-    const pathEn = path.map((part) => part.nameEn || part.nameRu).join(" → ");
-    const localized = lang === "en" ? pathEn : pathRu;
-    const code = node.code ? `(${node.code})` : "";
-    const inactive = node.isActive ? "" : ` · ${inactiveLabel}`;
-    const label = [localized, code].filter(Boolean).join(" ") + inactive;
-
-    result.push({
-      ...node,
-      name: lang === "en" ? (node.nameEn || node.nameRu) : node.nameRu,
-      depth,
-      pathRu,
-      pathEn,
-      path: localized,
-      label,
-      childrenCount: (children.get(node.id) || []).length,
-    });
-
-    for (const child of (children.get(node.id) || []).slice().sort(sortNodes)) {
-      add(child, depth + 1, path);
-    }
-  }
-
-  roots.sort(sortNodes).forEach((root) => add(root, 0, []));
-  // Orphans and malformed cycles are still shown as roots
-  rows.filter((row) => !visited.has(row.id)).sort(sortNodes).forEach((row) => add(row, 0, []));
-
-  return result;
+  return {
+    ...row,
+    name: localizedName,
+    path: localizedName,
+    pathRu: row.nameRu,
+    pathEn: row.nameEn || row.nameRu,
+    label,
+  };
 }
 
 async function getUsageMap() {
@@ -117,13 +104,14 @@ async function getUsageMap() {
 async function listDecorated(lang = "ru", { withUsage = false } = {}) {
   const [rows, usage] = await Promise.all([
     prisma.location.findMany({
-      orderBy: [{ sortOrder: "asc" }, { nameRu: "asc" }],
-      include: { workspace: { select: { id: true, nameRu: true, nameEn: true } } },
+      select: LOCATION_SELECT,
+      orderBy: [{ sortOrder: "asc" }, { building: "asc" }, { room: "asc" }, { nameRu: "asc" }],
     }),
     withUsage ? getUsageMap() : Promise.resolve(null),
   ]);
 
-  return treeList(rows, lang).map((loc) => {
+  return rows.map((row) => {
+    const loc = decorateLocation(row, lang);
     if (!usage) return loc;
     const entry = usage.get(loc.id) || { total: 0, reagents: 0, consumables: 0, equipment: 0 };
     return { ...loc, usageCount: entry.total, usage: entry };
@@ -142,26 +130,6 @@ async function getSelectableOptions(user, lang = "ru", { includeIds = [], all = 
     if (!user || user.role === "admin") return true;
     return loc.workspaceId == null || memberWorkspaceIds(user).includes(Number(loc.workspaceId));
   });
-}
-
-/** Parent choices for a location card: editable nodes, excluding self and descendants. */
-async function getParentOptions(user, lang = "ru", currentId = null) {
-  const rows = await listDecorated(lang);
-  const excluded = new Set();
-  if (currentId) {
-    excluded.add(Number(currentId));
-    let changed = true;
-    while (changed) {
-      changed = false;
-      for (const row of rows) {
-        if (row.parentId && excluded.has(row.parentId) && !excluded.has(row.id)) {
-          excluded.add(row.id);
-          changed = true;
-        }
-      }
-    }
-  }
-  return rows.filter((loc) => !excluded.has(loc.id) && canEditLocation(user, loc));
 }
 
 async function getPathMap(lang = "ru") {
@@ -196,24 +164,20 @@ function normalizeBody(body = {}, partial = false) {
     if (!value || value.length > 200) return { error: "bad_name" };
     data.nameEn = value;
   }
+  if (!partial || has("building")) {
+    const value = String(body.building || "").trim();
+    if (!value || value.length > 50) return { error: "bad_building" };
+    data.building = value;
+  }
+  if (!partial || has("room")) {
+    const value = String(body.room || "").trim();
+    if (!value || value.length > 50) return { error: "bad_room" };
+    data.room = value;
+  }
   if (has("code")) {
     const value = String(body.code || "").trim();
     if (value.length > 64) return { error: "bad_code" };
     data.code = value || null;
-  }
-  if (has("kind")) {
-    const value = String(body.kind || "OTHER").trim().toUpperCase();
-    if (!KINDS.includes(value)) return { error: "bad_kind" };
-    data.kind = value;
-  } else if (!partial) {
-    data.kind = "OTHER";
-  }
-  if (has("parentId")) {
-    const id = parseOptionalId(body.parentId);
-    if (Number.isNaN(id)) return { error: "bad_parent" };
-    data.parentId = id;
-  } else if (!partial) {
-    data.parentId = null;
   }
   if (has("workspaceId")) {
     const id = parseOptionalId(body.workspaceId);
@@ -221,12 +185,6 @@ function normalizeBody(body = {}, partial = false) {
     data.workspaceId = id;
   } else if (!partial) {
     data.workspaceId = null;
-  }
-  if (has("address")) {
-    const value = String(body.address || "").trim();
-    data.address = value.slice(0, 300) || null;
-  } else if (!partial) {
-    data.address = null;
   }
   if (has("notes")) {
     const value = String(body.notes || "").trim();
@@ -251,24 +209,6 @@ function normalizeBody(body = {}, partial = false) {
 }
 
 async function validateReferences(data, user, editId = null) {
-  if (data.parentId) {
-    const parent = await prisma.location.findUnique({ where: { id: data.parentId } });
-    if (!parent) return "bad_parent";
-    if (editId && parent.id === Number(editId)) return "parent_cycle";
-
-    if (editId) {
-      let cursor = parent;
-      const seen = new Set();
-      while (cursor) {
-        if (cursor.id === Number(editId)) return "parent_cycle";
-        if (!cursor.parentId || seen.has(cursor.id)) break;
-        seen.add(cursor.id);
-        cursor = await prisma.location.findUnique({ where: { id: cursor.parentId } });
-      }
-    }
-    if (!canEditLocation(user, parent)) return "forbidden";
-  }
-
   if (data.workspaceId) {
     const workspace = await prisma.workspace.findUnique({ where: { id: data.workspaceId } });
     if (!workspace) return "bad_workspace";
@@ -278,6 +218,7 @@ async function validateReferences(data, user, editId = null) {
   }
 
   if (data.code) {
+    if (data.code.length > 64) return "bad_code";
     const conflict = await prisma.location.findFirst({
       where: { code: data.code, ...(editId ? { id: { not: Number(editId) } } : {}) },
       select: { id: true },
@@ -292,11 +233,19 @@ async function createLocation(body, user) {
   const parsed = normalizeBody(body, false);
   if (parsed.error) return { ok: false, error: parsed.error };
 
+  if (!parsed.data.code) {
+    const generated = generateLocationCode(parsed.data);
+    if (generated) parsed.data.code = generated;
+  }
+
   const refError = await validateReferences(parsed.data, user, null);
   if (refError) return { ok: false, error: refError };
 
   try {
-    const location = await prisma.location.create({ data: parsed.data });
+    const location = await prisma.location.create({
+      data: parsed.data,
+      select: LOCATION_SELECT,
+    });
     return { ok: true, location };
   } catch (err) {
     if (err.code === "P2002") return { ok: false, error: "code_taken" };
@@ -313,11 +262,25 @@ async function updateLocation(id, body, user) {
   if (parsed.error) return { ok: false, error: parsed.error };
   if (Object.keys(parsed.data).length === 0) return { ok: false, error: "empty" };
 
+  const merged = { ...existing, ...parsed.data };
+  const codeProvided = Object.prototype.hasOwnProperty.call(parsed.data, "code");
+  const locationChanged = ["building", "room", "nameEn"]
+    .some((key) => Object.prototype.hasOwnProperty.call(parsed.data, key));
+
+  if (codeProvided ? !parsed.data.code : locationChanged) {
+    const generated = generateLocationCode(merged);
+    if (generated) parsed.data.code = generated;
+  }
+
   const refError = await validateReferences(parsed.data, user, id);
   if (refError) return { ok: false, error: refError };
 
   try {
-    const location = await prisma.location.update({ where: { id: Number(id) }, data: parsed.data });
+    const location = await prisma.location.update({
+      where: { id: Number(id) },
+      data: parsed.data,
+      select: LOCATION_SELECT,
+    });
     return { ok: true, location, before: existing };
   } catch (err) {
     if (err.code === "P2002") return { ok: false, error: "code_taken" };
@@ -339,11 +302,7 @@ async function deleteLocation(id, user) {
   if (!existing) return { ok: false, error: "not_found" };
   if (!canEditLocation(user, existing)) return { ok: false, error: "forbidden" };
 
-  const [children, usage] = await Promise.all([
-    prisma.location.count({ where: { parentId: Number(id) } }),
-    getUsageForLocation(id),
-  ]);
-  if (children > 0) return { ok: false, error: "has_children" };
+  const usage = await getUsageForLocation(id);
   if (usage.total > 0) return { ok: false, error: "in_use" };
 
   await prisma.location.delete({ where: { id: Number(id) } });
@@ -351,23 +310,17 @@ async function deleteLocation(id, user) {
 }
 
 async function findById(id) {
-  const location = await prisma.location.findUnique({
+  return prisma.location.findUnique({
     where: { id: Number(id) },
-    include: {
-      workspace: { select: { id: true, nameRu: true, nameEn: true } },
-      _count: { select: { children: true } },
-    },
+    select: LOCATION_SELECT,
   });
-  if (!location) return null;
-  return { ...location, childrenCount: location._count?.children ?? 0 };
 }
 
 module.exports = {
-  KINDS,
+  generateLocationCode,
   canEditLocation,
   listDecorated,
   getSelectableOptions,
-  getParentOptions,
   getPathMap,
   getAllowedWorkspaces,
   createLocation,

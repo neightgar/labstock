@@ -16,7 +16,7 @@
 - **Protocols (SOP)** — rich-text editor (Quill) with version history
 - **Order list** — active/received statuses, invoice number with shared PDF attachments, free-form comments, search and Excel export; the package/order unit is optional and auto-filled from the linked item
 - **Workspaces** — all users can browse every workspace; editing, creating and deleting are limited to the user's member workspaces. The header selector switches between a specific workspace and all workspaces (default: the user's workspace)
-- **References** — storage locations (hierarchical tree with codes and workspace scope), manufacturers, suppliers, item types and measurement units; each section has its own page with clickable cards on the overview and an expandable “Warehouse references” submenu in the sidebar
+- **References** — storage locations (building/corpus, room and an auto-generated code like `B113-204-F` that can be edited manually), manufacturers, suppliers, item types and measurement units; each section has its own page with clickable cards on the overview and an expandable “Warehouse references” submenu in the sidebar
 - **Roles** — administrator and regular user
 - **Full-text search** — global FTS5 search across all entity types
 - **Sortable lists** — click column headers in Reagents, Consumables, Equipment and Orders to sort asc/desc

@@ -32,16 +32,14 @@ function locationError(code) {
   return {
     bad_name: "nameRu and nameEn are required",
     bad_code: "code is too long",
-    bad_kind: "kind must be BUILDING, ROOM, STORAGE or OTHER",
-    bad_parent: "parentId is invalid",
-    parent_cycle: "parentId would create a cycle",
+    bad_building: "building is required (up to 50 characters)",
+    bad_room: "room is required (up to 50 characters)",
     bad_workspace: "workspaceId is invalid",
     forbidden: "Access denied",
     code_taken: "code is already in use",
     empty: "At least one field is required",
     not_found: "Location not found",
     in_use: "Location is in use",
-    has_children: "Location has child locations",
   }[code] || "Location could not be saved";
 }
 
@@ -74,10 +72,17 @@ locationsRouter.get("/", async (req, res, next) => {
  *         application/json:
  *           schema:
  *             type: object
- *             required: [nameRu, nameEn]
+ *             required: [nameRu, nameEn, building, room]
  *             properties:
- *               nameRu: { type: string }
- *               nameEn: { type: string }
+ *               nameRu:   { type: string }
+ *               nameEn:   { type: string }
+ *               building: { type: string, description: Building / corpus number (e.g. 113) }
+ *               room:     { type: string, description: Room number (e.g. 204) }
+ *               code:     { type: string, description: Optional; auto-generated as B<building>-<room>-<first letter of nameEn> when omitted }
+ *               workspaceId: { type: integer, nullable: true }
+ *               notes:    { type: string }
+ *               isActive: { type: boolean }
+ *               sortOrder: { type: integer }
  *     responses:
  *       201:
  *         description: Created location

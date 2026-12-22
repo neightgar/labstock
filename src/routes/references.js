@@ -23,30 +23,26 @@ function locationErrorKey(code) {
   return {
     bad_name:      "references.location.error.badName",
     bad_code:      "references.location.error.badCode",
-    bad_kind:      "references.location.error.badKind",
-    bad_parent:    "references.location.error.badParent",
-    parent_cycle:  "references.location.error.parentCycle",
+    bad_building:  "references.location.error.badBuilding",
+    bad_room:      "references.location.error.badRoom",
     bad_workspace: "references.location.error.badWorkspace",
     forbidden:     "references.location.error.forbidden",
     code_taken:    "references.location.error.codeTaken",
     empty:         "references.location.error.empty",
     not_found:     "references.location.error.notFound",
     in_use:        "references.location.error.inUse",
-    has_children:  "references.location.error.hasChildren",
   }[code] || "references.location.error.generic";
 }
 
 async function renderLocationForm(req, res, { item = null, error = null, status = 200 } = {}) {
   const id = item?.id ? Number(item.id) : null;
-  const [parentOptions, workspaceOptions, usage] = await Promise.all([
-    locationSvc.getParentOptions(req.user, req.lang || "ru", id),
+  const [workspaceOptions, usage] = await Promise.all([
     locationSvc.getAllowedWorkspaces(req.user),
     id ? locationSvc.getUsageForLocation(id) : Promise.resolve(null),
   ]);
 
   res.status(status).render("references/location-form", {
     item,
-    parentOptions,
     workspaceOptions,
     usage,
     error,
@@ -149,9 +145,9 @@ router.post("/locations", async (req, res, next) => {
     await logAudit(req.user.id, "location", result.location.id, "CREATE", {
       nameRu: result.location.nameRu,
       nameEn: result.location.nameEn,
+      building: result.location.building,
+      room: result.location.room,
       code: result.location.code,
-      kind: result.location.kind,
-      parentId: result.location.parentId,
       workspaceId: result.location.workspaceId,
     });
     res.redirect("/references/locations");

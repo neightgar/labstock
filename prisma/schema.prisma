@@ -14,6 +14,9 @@ model Location {
   code        String?  @unique
   nameRu      String   @map("name_ru")
   nameEn      String   @map("name_en")
+  building    String?
+  room        String?
+  // Legacy tree fields kept for compatibility; no longer edited in the UI.
   kind        String   @default("OTHER") @map("kind")
   parentId    Int?     @map("parent_id")
   parent      Location?  @relation("LocationTree", fields: [parentId], references: [id], onDelete: SetNull)

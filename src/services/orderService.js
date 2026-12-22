@@ -1,5 +1,12 @@
 const prisma = require("../utils/prisma");
 const { normalizeFilename } = require("../utils/upload");
+const {
+  readWorkspaceWhere,
+  editWorkspaceWhere,
+  resolveCreateWorkspaceId,
+  assertEditAccess,
+} = require("../utils/workspaceAccess");
+const { buildOrderBy } = require("../utils/listSort");
 
 const INCLUDE = {
   creator: { select: { displayName: true } },
@@ -10,28 +17,34 @@ const STATUSES = ["ACTIVE", "RECEIVED"];
 
 // ── Workspace helpers ─────────────────────────────────────
 
+const SORT_FIELDS = {
+  nameRu: "nameRu",
+  nameEn: "nameEn",
+  status: "status",
+  quantity: "quantity",
+  unit: "unit",
+  manufacturer: "manufacturer",
+  supplier: "supplier",
+  catalogNumber: "catalogNumber",
+  supplierCatalogNumber: "supplierCatalogNumber",
+  invoiceNumber: "invoiceNumber",
+  deliveryDate: "deliveryDate",
+  notifyOnOverdue: "notifyOnOverdue",
+  createdAt: "createdAt",
+  creator: (dir) => ({ creator: { displayName: dir } }),
+  workspace: (dir) => ({ workspace: { nameRu: dir } }),
+};
+
 function wsWhere(user) {
-  if (!user) return {};
-  if (user.role === "admin") {
-    return user.activeWorkspaceId ? { workspaceId: user.activeWorkspaceId } : {};
-  }
-  return { workspaceId: user.activeWorkspaceId ?? -1 };
+  return readWorkspaceWhere(user);
 }
 
 function resolveWorkspaceId(data, user) {
-  if (!user || user.role === "admin") return data.workspaceId ?? 1;
-  return user.activeWorkspaceId ?? 1;
+  return resolveCreateWorkspaceId(data, user);
 }
 
-/** Throw 403 when a regular user touches another workspace's order. */
 function assertAccess(item, user) {
-  if (!item) return;
-  if (!user || user.role === "admin") return;
-  if (item.workspaceId !== user.activeWorkspaceId) {
-    const err = new Error("Access denied");
-    err.status = 403;
-    throw err;
-  }
+  return assertEditAccess(item, user);
 }
 
 // ── create ────────────────────────────────────────────────
@@ -52,7 +65,7 @@ async function create(data, userId, user = null) {
 // search matches: name (RU/EN), manufacturer, supplier, both catalog numbers,
 // invoice number and the CAS number of the linked reagent.
 
-async function findAll({ page = 1, limit = 50, search = "", status = "" } = {}, user = null) {
+async function findAll({ page = 1, limit = 50, search = "", status = "", sort = "", dir = "" } = {}, user = null) {
   const where = { ...wsWhere(user) };
 
   if (STATUSES.includes(status)) where.status = status;
@@ -85,7 +98,7 @@ async function findAll({ page = 1, limit = 50, search = "", status = "" } = {}, 
     prisma.orderItem.findMany({
       where,
       include: INCLUDE,
-      orderBy: { createdAt: "desc" },
+      orderBy: buildOrderBy(sort, dir, SORT_FIELDS) || { createdAt: "desc" },
       skip: (page - 1) * limit,
       take: limit,
     }),
@@ -99,7 +112,7 @@ async function findAll({ page = 1, limit = 50, search = "", status = "" } = {}, 
 /** Mark order items as received — the record stays in the database. */
 async function markReceived(ids, user = null) {
   return prisma.orderItem.updateMany({
-    where: { id: { in: ids }, ...wsWhere(user) },
+    where: { id: { in: ids }, ...editWorkspaceWhere(user) },
     data: { status: "RECEIVED" },
   });
 }
@@ -108,7 +121,7 @@ async function markReceived(ids, user = null) {
 
 async function deleteMany(ids, user = null) {
   return prisma.orderItem.deleteMany({
-    where: { id: { in: ids }, ...wsWhere(user) },
+    where: { id: { in: ids }, ...editWorkspaceWhere(user) },
   });
 }
 
@@ -118,7 +131,7 @@ async function deleteMany(ids, user = null) {
 async function findAccessible(ids, user = null) {
   if (!ids || ids.length === 0) return [];
   return prisma.orderItem.findMany({
-    where: { id: { in: ids }, ...wsWhere(user) },
+    where: { id: { in: ids }, ...editWorkspaceWhere(user) },
     select: { id: true },
   });
 }
@@ -142,15 +155,14 @@ async function count(user = null) {
 // ── findById ──────────────────────────────────────────────
 
 async function findById(id, user = null) {
-  const item = await prisma.orderItem.findUnique({ where: { id }, include: INCLUDE });
-  assertAccess(item, user);
-  return item;
+  return prisma.orderItem.findUnique({ where: { id }, include: INCLUDE });
 }
 
 // ── update ────────────────────────────────────────────────
 
 async function update(id, data, user = null) {
-  await findById(id, user); // access check
+  const item = await findById(id, user);
+  assertAccess(item, user);
   return prisma.orderItem.update({ where: { id }, data, include: INCLUDE });
 }
 

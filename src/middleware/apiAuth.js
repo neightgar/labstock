@@ -1,5 +1,4 @@
 const prisma = require("../utils/prisma");
-const { resolveActiveWorkspace } = require("./auth");
 
 /**
  * API authentication middleware.
@@ -8,7 +7,9 @@ const { resolveActiveWorkspace } = require("./auth");
  *
  * Workspace resolution for API:
  *   - Admin: activeWorkspaceId = null (sees everything)
- *   - User:  ?workspaceId query param (validated) → else first membership
+ *   - User:  ?workspaceId=<id> for a specific filter, ?workspaceId=all for all
+ *            workspaces; absent defaults to the first membership. Editing is
+ *            always limited to the user's member workspaces.
  */
 async function apiAuth(req, res, next) {
   let user = null;
@@ -63,15 +64,27 @@ async function apiAuth(req, res, next) {
     });
   }
 
-  // Attach flat workspace list
-  user.workspaces = user.workspaceMembers.map((m) => m.workspace);
+  // All workspaces are visible; edit access is limited by membership separately.
+  const allWorkspaces = await prisma.workspace.findMany({ orderBy: { id: "asc" } });
+  user.workspaces = allWorkspaces;
+  user.memberWorkspaceIds = user.role === "admin"
+    ? null
+    : user.workspaceMembers.map((m) => m.workspaceId);
 
-  // Resolve active workspace — honour ?workspaceId= query param for API
+  // Resolve active workspace — honour ?workspaceId=query for API
+  // (null means all workspaces; absent defaults to the user's first membership)
   let activeWorkspaceId = null;
   if (user.role !== "admin") {
-    const reqWsId = req.query.workspaceId ? parseInt(req.query.workspaceId) : null;
-    const validReqWs = reqWsId && user.workspaces.some((w) => w.id === reqWsId) ? reqWsId : null;
-    activeWorkspaceId = validReqWs ?? resolveActiveWorkspace(null, user.workspaces, user.role);
+    const rawWs = req.query.workspaceId;
+    if (rawWs === "all" || rawWs === "0") {
+      activeWorkspaceId = null;
+    } else if (rawWs !== undefined && rawWs !== "") {
+      const reqWsId = parseInt(rawWs, 10);
+      const validReqWs = allWorkspaces.some((w) => w.id === reqWsId) ? reqWsId : null;
+      activeWorkspaceId = validReqWs ?? user.memberWorkspaceIds[0] ?? null;
+    } else {
+      activeWorkspaceId = user.memberWorkspaceIds[0] ?? null;
+    }
   }
   user.activeWorkspaceId = activeWorkspaceId;
 

@@ -8,6 +8,7 @@ const { removeAttachmentsForOrders, removeAttachment } = require("../services/or
 const { exportToXlsx } = require("../services/orderExport");
 const { logAudit } = require("../middleware/audit");
 const { upload } = require("../utils/upload");
+const { assertEditAccess } = require("../utils/workspaceAccess");
 
 const router = createRouter();
 
@@ -89,13 +90,15 @@ function buildPayload(body) {
 router.get("/", async (req, res) => {
   const page   = Math.max(1, parseInt(req.query.page) || 1);
   const search = (req.query.search || "").trim();
+  const sort   = (req.query.sort || "").toString();
+  const dir    = (req.query.dir || "").toString();
 
   const rawStatus = (req.query.status || "").toString().toUpperCase();
   const status = rawStatus === "ALL"
     ? ""
     : svc.STATUSES.includes(rawStatus) ? rawStatus : "ACTIVE";
 
-  const { items, total, pages } = await svc.findAll({ page, search, status }, req.user);
+  const { items, total, pages } = await svc.findAll({ page, search, status, sort, dir }, req.user);
   const attachmentsByOrder = await svc.getAttachmentsMap(items.map((i) => i.id));
 
   res.render("orders/index", {
@@ -219,6 +222,12 @@ router.put("/:id", async (req, res) => {
   }
   if (!existing) return res.status(404).json({ ok: false, error: "Not found" });
 
+  try {
+    assertEditAccess(existing, req.user);
+  } catch (err) {
+    return res.status(err.status || 500).json({ ok: false, error: err.message });
+  }
+
   const { error, data } = buildPayload(req.body);
   if (error) return res.status(400).json({ ok: false, error });
 
@@ -251,6 +260,12 @@ router.post("/:id/attachments", upload.single("file"), async (req, res) => {
   if (!item) {
     if (req.file) fs.unlink(req.file.path, () => {});
     return res.status(404).json({ ok: false, error: "Not found" });
+  }
+  try {
+    assertEditAccess(item, req.user);
+  } catch (err) {
+    if (req.file) fs.unlink(req.file.path, () => {});
+    return res.status(err.status || 500).json({ ok: false, error: err.message });
   }
   if (!req.file) {
     return res.status(400).json({ ok: false, error: res.locals.t("orders.error.noFile") });
@@ -301,6 +316,11 @@ router.post("/:id/attachments/:attId/delete", async (req, res) => {
     return res.status(err.status || 500).json({ ok: false, error: err.message });
   }
   if (!item) return res.status(404).json({ ok: false, error: "Not found" });
+  try {
+    assertEditAccess(item, req.user);
+  } catch (err) {
+    return res.status(err.status || 500).json({ ok: false, error: err.message });
+  }
 
   const attachment = await prisma.attachment.findFirst({
     where: { id: attId, entityType: "order_item", entityId: id },

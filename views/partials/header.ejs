@@ -33,15 +33,13 @@
     <!-- Workspace switcher -->
     <% if (typeof currentUser !== 'undefined' && currentUser) { %>
       <div class="header-actions">
-        <% if (currentUser.role === 'admin' || (currentUser.workspaces && currentUser.workspaces.length > 1)) { %>
+        <% if (currentUser.role === 'admin' || (currentUser.workspaces && currentUser.workspaces.length > 0)) { %>
           <form method="POST" action="/workspace/switch" style="margin:0">
             <select name="workspaceId" onchange="this.form.submit()" class="ws-switcher-select"
                     title="<%= t('admin.workspace.active') %>">
-              <% if (currentUser.role === 'admin') { %>
-                <option value="" <%= !currentUser.activeWorkspaceId ? 'selected' : '' %>>
-                  <%= t('admin.workspace.allData') %>
-                </option>
-              <% } %>
+              <option value="" <%= !currentUser.activeWorkspaceId ? 'selected' : '' %>>
+                <%= t('admin.workspace.allData') %>
+              </option>
               <% (currentUser.workspaces || []).forEach(function(ws) { %>
                 <option value="<%= ws.id %>" <%= currentUser.activeWorkspaceId === ws.id ? 'selected' : '' %>>
                   <%= currentLang === 'en' ? (ws.nameEn || ws.nameRu) : ws.nameRu %>

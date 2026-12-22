@@ -1,4 +1,10 @@
 const prisma = require("../utils/prisma");
+const {
+  readWorkspaceWhere,
+  resolveCreateWorkspaceId,
+  assertEditAccess,
+} = require("../utils/workspaceAccess");
+const { buildOrderBy } = require("../utils/listSort");
 
 const WS_SELECT = { select: { id: true, nameRu: true, nameEn: true } };
 
@@ -19,32 +25,29 @@ const INCLUDE_FULL = {
 
 // ── Workspace helpers ─────────────────────────────────────
 
-/** Build the workspace WHERE clause from user context. */
+const SORT_FIELDS = {
+  nameRu: "nameRu",
+  nameEn: "nameEn",
+  casNumber: "casNumber",
+  formula: "formula",
+  quantity: "quantity",
+  expiryDate: "expiryDate",
+  receivedDate: "receivedDate",
+  manufacturer: (dir) => ({ manufacturer: { name: dir } }),
+  location: (dir) => ({ location: { nameRu: dir } }),
+  workspace: (dir) => ({ workspace: { nameRu: dir } }),
+};
+
 function wsWhere(user) {
-  if (!user) return {};
-  if (user.role === "admin") {
-    return user.activeWorkspaceId ? { workspaceId: user.activeWorkspaceId } : {};
-  }
-  return { workspaceId: user.activeWorkspaceId ?? -1 };
+  return readWorkspaceWhere(user);
 }
 
-/** Throw 403 if a regular user tries to access another workspace's record. */
 function assertAccess(item, user) {
-  if (!item) return;
-  if (!user || user.role === "admin") return;
-  if (item.workspaceId !== user.activeWorkspaceId) {
-    const err = new Error("Access denied");
-    err.status = 403;
-    throw err;
-  }
+  return assertEditAccess(item, user);
 }
 
-/** Resolve workspaceId for create/update — user's active, or from data for admin. */
 function resolveWorkspaceId(data, user) {
-  if (!user || user.role === "admin") {
-    return data.workspaceId ?? 1;
-  }
-  return user.activeWorkspaceId ?? 1;
+  return resolveCreateWorkspaceId(data, user);
 }
 
 // ── findMany ──────────────────────────────────────────────
@@ -54,6 +57,7 @@ async function findMany({
   search = "",
   locationId, manufacturerId, supplierId,
   expiry,
+  sort = "", dir = "",
 } = {}, user = null) {
   const where = { deletedAt: null, ...wsWhere(user) };
 
@@ -82,7 +86,7 @@ async function findMany({
     prisma.reagent.findMany({
       where,
       include: INCLUDE,
-      orderBy: { nameRu: "asc" },
+      orderBy: buildOrderBy(sort, dir, SORT_FIELDS) || { nameRu: "asc" },
       skip,
       take: limit,
     }),
@@ -94,12 +98,10 @@ async function findMany({
 // ── findById ──────────────────────────────────────────────
 
 async function findById(id, user = null) {
-  const item = await prisma.reagent.findFirst({
+  return prisma.reagent.findFirst({
     where: { id, deletedAt: null },
     include: INCLUDE_FULL,
   });
-  assertAccess(item, user);
-  return item;
 }
 
 // ── create ────────────────────────────────────────────────
@@ -112,14 +114,16 @@ async function create(data, user = null) {
 // ── update ────────────────────────────────────────────────
 
 async function update(id, data, user = null) {
-  await findById(id, user); // access check
+  const item = await findById(id, user);
+  assertAccess(item, user);
   return prisma.reagent.update({ where: { id }, data, include: INCLUDE });
 }
 
 // ── softDelete ────────────────────────────────────────────
 
 async function softDelete(id, user = null) {
-  await findById(id, user); // access check
+  const item = await findById(id, user);
+  assertAccess(item, user);
   return prisma.reagent.update({ where: { id }, data: { deletedAt: new Date() } });
 }
 
@@ -171,7 +175,7 @@ async function findAllRaw(filters = {}, user = null) {
   return prisma.reagent.findMany({
     where,
     include: INCLUDE,
-    orderBy: { nameRu: "asc" },
+    orderBy: buildOrderBy(filters.sort, filters.dir, SORT_FIELDS) || { nameRu: "asc" },
   });
 }
 

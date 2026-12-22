@@ -265,26 +265,22 @@ router.post("/workspace/switch", async (req, res) => {
   if (!req.user) return res.redirect("/");
 
   const raw = req.body.workspaceId;
+  const back = req.headers.referer || "/";
 
-  if (req.user.role === "admin") {
-    // Admin: accept any workspace id or empty string/null for "all data"
-    req.session.activeWorkspaceId = raw ? (parseInt(raw) || null) : null;
-    return res.redirect(req.headers.referer || "/");
+  // Empty value = show all workspaces
+  if (raw === "" || raw == null || raw === "all") {
+    req.session.activeWorkspaceId = null;
+    return res.redirect(back);
   }
 
-  const newId = parseInt(raw);
-  if (!newId) return res.redirect(req.headers.referer || "/");
+  const newId = parseInt(raw, 10);
+  if (!Number.isInteger(newId) || newId <= 0) return res.redirect(back);
 
-  // Verify the regular user is a member of this workspace
-  const member = await prisma.workspaceMember.findUnique({
-    where: { userId_workspaceId: { userId: req.user.id, workspaceId: newId } },
-  });
+  // Any existing workspace may be selected for viewing; editing is checked per record
+  const workspace = (req.user.workspaces || []).find((ws) => ws.id === newId);
+  if (workspace) req.session.activeWorkspaceId = newId;
 
-  if (member) {
-    req.session.activeWorkspaceId = newId;
-  }
-
-  res.redirect(req.headers.referer || "/");
+  res.redirect(back);
 });
 
 module.exports = router;

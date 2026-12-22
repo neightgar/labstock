@@ -5,6 +5,7 @@ const prisma  = require("../utils/prisma");
 const svc     = require("../services/protocolService");
 const { logAudit } = require("../middleware/audit");
 const { upload, normalizeFilename } = require("../utils/upload");
+const { assertEditAccess } = require("../utils/workspaceAccess");
 
 const router = createRouter();
 
@@ -220,6 +221,7 @@ router.get("/:id/edit", async (req, res, next) => {
     if (!protocol) {
       return res.status(404).render("error", { code: 404, message: res.locals.t("error.404") });
     }
+    assertEditAccess(protocol, req.user);
     // Enrich items with entity names for the materials block
     const enrichedItems = await svc.getItemsWithStock(protocol.items);
     res.render("protocols/form", { item: protocol, enrichedItems, error: null, categories });
@@ -231,11 +233,15 @@ router.get("/:id/edit", async (req, res, next) => {
 router.post("/:id", async (req, res, next) => {
   try {
     const id = parseInt(req.params.id);
+    const current = await svc.findById(id, req.user);
+    if (!current) return res.status(404).render("error", { code: 404, message: res.locals.t("error.404") });
+    assertEditAccess(current, req.user);
+
     const { data, error } = buildPayload(req.body);
     if (error) {
-      const [protocol, categories] = await Promise.all([svc.findById(id, req.user), svc.getCategories(req.user)]);
-      const enrichedItems = await svc.getItemsWithStock(protocol?.items || []);
-      return res.render("protocols/form", { item: protocol, enrichedItems, error, categories });
+      const categories = await svc.getCategories(req.user);
+      const enrichedItems = await svc.getItemsWithStock(current.items || []);
+      return res.render("protocols/form", { item: current, enrichedItems, error, categories });
     }
     const protocol = await svc.update(id, data, req.user.id, req.user);
     await logAudit(req.user.id, "protocol", id, "UPDATE", { titleRu: data.titleRu, version: protocol.version });
@@ -260,6 +266,17 @@ router.post("/:id/attachments", upload.single("file"), async (req, res, next) =>
   try {
     const id = parseInt(req.params.id);
     if (!req.file) return res.redirect(`/protocols/${id}`);
+    const protocol = await svc.findById(id, req.user);
+    if (!protocol) {
+      fs.unlink(req.file.path, () => {});
+      return res.status(404).render("error", { code: 404, message: res.locals.t("error.404") });
+    }
+    try {
+      assertEditAccess(protocol, req.user);
+    } catch (err) {
+      fs.unlink(req.file.path, () => {});
+      throw err;
+    }
     await prisma.attachment.create({
       data: {
         filename:   req.file.originalname,
@@ -281,7 +298,13 @@ router.post("/:id/attachments/:aId/delete", async (req, res, next) => {
   try {
     const id  = parseInt(req.params.id);
     const aId = parseInt(req.params.aId);
-    const att = await prisma.attachment.findUnique({ where: { id: aId } });
+    const protocol = await svc.findById(id, req.user);
+    if (!protocol) return res.status(404).render("error", { code: 404, message: res.locals.t("error.404") });
+    assertEditAccess(protocol, req.user);
+
+    const att = await prisma.attachment.findFirst({
+      where: { id: aId, entityType: "protocol", entityId: id },
+    });
     if (att) {
       const { uploadDir } = require("../utils/upload");
       fs.unlink(path.join(uploadDir, att.filepath), () => {});

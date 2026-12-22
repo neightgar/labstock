@@ -1,4 +1,9 @@
 const prisma = require("../utils/prisma");
+const {
+  readWorkspaceWhere,
+  resolveCreateWorkspaceId,
+  assertEditAccess,
+} = require("../utils/workspaceAccess");
 
 const CREATOR_SELECT = { select: { id: true, displayName: true } };
 
@@ -24,26 +29,15 @@ const INCLUDE_FULL = {
 // ── Workspace helpers ─────────────────────────────────────
 
 function wsWhere(user) {
-  if (!user) return {};
-  if (user.role === "admin") {
-    return user.activeWorkspaceId ? { workspaceId: user.activeWorkspaceId } : {};
-  }
-  return { workspaceId: user.activeWorkspaceId ?? -1 };
+  return readWorkspaceWhere(user);
 }
 
 function assertAccess(item, user) {
-  if (!item) return;
-  if (!user || user.role === "admin") return;
-  if (item.workspaceId !== user.activeWorkspaceId) {
-    const err = new Error("Access denied");
-    err.status = 403;
-    throw err;
-  }
+  return assertEditAccess(item, user);
 }
 
 function resolveWorkspaceId(data, user) {
-  if (!user || user.role === "admin") return data.workspaceId ?? 1;
-  return user.activeWorkspaceId ?? 1;
+  return resolveCreateWorkspaceId(data, user);
 }
 
 // ── List ──────────────────────────────────────────────────
@@ -76,12 +70,10 @@ async function findMany({ page = 1, limit = 20, search = "", category = "" } = {
 // ── Single ────────────────────────────────────────────────
 
 async function findById(id, user = null) {
-  const item = await prisma.protocol.findFirst({
+  return prisma.protocol.findFirst({
     where: { id, deletedAt: null },
     include: INCLUDE_FULL,
   });
-  assertAccess(item, user);
-  return item;
 }
 
 // ── Create ────────────────────────────────────────────────
@@ -129,7 +121,8 @@ async function create(data, userId, user = null) {
 // ── Update ────────────────────────────────────────────────
 
 async function update(id, data, userId, user = null) {
-  await findById(id, user); // access check
+  const item = await findById(id, user);
+  assertAccess(item, user);
 
   const { items: itemsData = [], ...proto } = data;
   const current = await prisma.protocol.findUnique({ where: { id } });
@@ -168,7 +161,8 @@ async function update(id, data, userId, user = null) {
 // ── Soft delete ───────────────────────────────────────────
 
 async function softDelete(id, user = null) {
-  await findById(id, user); // access check
+  const item = await findById(id, user);
+  assertAccess(item, user);
   return prisma.protocol.update({ where: { id }, data: { deletedAt: new Date() } });
 }
 

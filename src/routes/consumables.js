@@ -7,6 +7,7 @@ const { exportToXlsx, exportToCsv, exportTemplate } = require("../services/expor
 const { importConsumables } = require("../services/importService");
 const { logAudit } = require("../middleware/audit");
 const { upload, normalizeFilename } = require("../utils/upload");
+const { assertEditAccess, resolveCreateWorkspaceId } = require("../utils/workspaceAccess");
 
 const router = createRouter();
 
@@ -72,9 +73,9 @@ async function loadRefs() {
 
 router.get("/", async (req, res, next) => {
   try {
-    const { search = "", locationId = "", manufacturerId = "", typeId = "", expiry = "", page = "1" } = req.query;
+    const { search = "", locationId = "", manufacturerId = "", typeId = "", expiry = "", page = "1", sort = "", dir = "" } = req.query;
     const [result, refs] = await Promise.all([
-      svc.findMany({ page: Math.max(1, parseInt(page) || 1), limit: 30, search, locationId, manufacturerId, typeId, expiry }, req.user),
+      svc.findMany({ page: Math.max(1, parseInt(page) || 1), limit: 30, search, locationId, manufacturerId, typeId, expiry, sort, dir }, req.user),
       loadRefs(),
     ]);
     res.render("consumables/index", { ...result, ...refs, query: req.query });
@@ -136,7 +137,7 @@ router.get("/template", async (_req, res, next) => {
 router.post("/import", upload.single("file"), async (req, res, next) => {
   try {
     if (!req.file) return res.redirect("/consumables?importError=nofile");
-    const result = await importConsumables(req.file.path, req.user.id, req.user.activeWorkspaceId ?? 1);
+    const result = await importConsumables(req.file.path, req.user.id, resolveCreateWorkspaceId({}, req.user));
     await logAudit(req.user.id, "consumable", 0, "IMPORT", { created: result.created });
     res.redirect(`/consumables?imported=${result.created}&importErrors=${result.errors.length}`);
   } catch (err) { next(err); }
@@ -164,6 +165,7 @@ router.get("/:id/edit", async (req, res, next) => {
     const id = parseInt(req.params.id);
     const [item, refs] = await Promise.all([svc.findById(id, req.user), loadRefs()]);
     if (!item) return res.status(404).render("error", { code: 404, message: res.locals.t("error.404") });
+    assertEditAccess(item, req.user);
     res.render("consumables/form", { item, error: null, ...refs });
   } catch (err) { next(err); }
 });
@@ -173,13 +175,15 @@ router.get("/:id/edit", async (req, res, next) => {
 router.post("/:id", async (req, res, next) => {
   try {
     const id = parseInt(req.params.id);
+    const before = await svc.findById(id, req.user);
+    if (!before) return res.status(404).render("error", { code: 404, message: res.locals.t("error.404") });
+    assertEditAccess(before, req.user);
+
     const { data, error } = buildPayload(req.body);
     const refs = await loadRefs();
     if (error) {
-      const item = await svc.findById(id, req.user);
-      return res.render("consumables/form", { item, error, ...refs });
+      return res.render("consumables/form", { item: before, error, ...refs });
     }
-    const before = await svc.findById(id, req.user);
     const item = await svc.update(id, data, req.user);
     await logAudit(req.user.id, "consumable", id, "UPDATE", { before, after: data });
     res.redirect(`/consumables/${item.id}`);
@@ -203,6 +207,17 @@ router.post("/:id/attachments", upload.single("file"), async (req, res, next) =>
   try {
     const id = parseInt(req.params.id);
     if (!req.file) return res.redirect(`/consumables/${id}`);
+    const item = await svc.findById(id, req.user);
+    if (!item) {
+      fs.unlink(req.file.path, () => {});
+      return res.status(404).render("error", { code: 404, message: res.locals.t("error.404") });
+    }
+    try {
+      assertEditAccess(item, req.user);
+    } catch (err) {
+      fs.unlink(req.file.path, () => {});
+      throw err;
+    }
     await prisma.attachment.create({
       data: {
         filename: req.file.originalname, filepath: req.file.filename,
@@ -219,7 +234,13 @@ router.post("/:id/attachments/:aId/delete", async (req, res, next) => {
   try {
     const id  = parseInt(req.params.id);
     const aId = parseInt(req.params.aId);
-    const att = await prisma.attachment.findUnique({ where: { id: aId } });
+    const item = await svc.findById(id, req.user);
+    if (!item) return res.status(404).render("error", { code: 404, message: res.locals.t("error.404") });
+    assertEditAccess(item, req.user);
+
+    const att = await prisma.attachment.findFirst({
+      where: { id: aId, entityType: "consumable", entityId: id },
+    });
     if (att) {
       const { uploadDir } = require("../utils/upload");
       fs.unlink(path.join(uploadDir, att.filepath), () => {});

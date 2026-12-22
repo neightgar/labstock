@@ -29,6 +29,7 @@
   }
 
   const lang = currentLang;
+  const editable = canEditWorkspace(protocol.workspaceId);
 %>
 <%- include('../layouts/top', { pageTitle, active }) %>
 
@@ -58,11 +59,15 @@
       <a href="/protocols/<%= protocol.id %>/versions" class="btn btn-ghost btn-sm">
         <%= t('protocols.versions') %>
       </a>
+      <% if (!editable) { %>
+        <span class="status-badge status-decommissioned"><%= t('admin.workspace.readOnly') %></span>
+      <% } else { %>
       <a href="/protocols/<%= protocol.id %>/edit" class="btn btn-ghost btn-sm"><%= t('btn.edit') %></a>
       <form method="post" action="/protocols/<%= protocol.id %>/delete"
             onsubmit="return confirm('<%= t('confirm.delete') %>')" style="display:inline">
         <button type="submit" class="btn btn-danger btn-sm"><%= t('btn.delete') %></button>
       </form>
+      <% } %>
     </div>
   </div>
 
@@ -166,10 +171,12 @@
           <span style="font-size:0.75rem;color:var(--text-muted)">
             <%= new Date(att.uploadedAt).toLocaleDateString('ru-RU') %>
           </span>
+          <% if (editable) { %>
           <form method="post" action="/protocols/<%= protocol.id %>/attachments/<%= att.id %>/delete"
                 onsubmit="return confirm('<%= t('attachments.confirmDelete') %>')" style="display:inline">
             <button type="submit" class="attachment-del"><%= t('btn.delete') %></button>
           </form>
+          <% } %>
         </div>
       <% }) %>
     </div>
@@ -177,11 +184,13 @@
     <p class="empty-text" style="text-align:left;padding:0;margin-bottom:14px"><%= t('attachments.empty') %></p>
   <% } %>
 
+  <% if (editable) { %>
   <form method="post" action="/protocols/<%= protocol.id %>/attachments"
         enctype="multipart/form-data" style="display:flex;gap:8px;align-items:center">
     <input type="file" name="file" style="font-size:0.82rem">
     <button type="submit" class="btn btn-ghost btn-sm"><%= t('attachments.upload') %></button>
   </form>
+  <% } %>
 </div>
 
 <div style="margin-top:8px">

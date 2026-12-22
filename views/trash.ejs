@@ -28,14 +28,9 @@
           <tbody>`;
     for (const item of items) {
       const delDate = item.deletedAt ? new Date(item.deletedAt).toLocaleDateString('ru-RU') : '—';
-      html += `<tr>
-        <td>
-          <div class="cell-name">${item.nameRu}</div>
-          ${item.nameEn && item.nameEn !== item.nameRu ? `<div class="cell-sub">${item.nameEn}</div>` : ''}
-        </td>
-        <td class="cell-mono">${delDate}</td>
-        <td>
-          <div class="table-actions">
+      const editable = canEditWorkspace(item.workspaceId);
+      const actions = editable
+        ? `<div class="table-actions">
             <form method="post" action="/trash/${type}/${item.id}/restore" style="display:inline">
               <button type="submit" class="btn btn-ghost btn-sm">${t('btn.restore')}</button>
             </form>
@@ -43,8 +38,15 @@
                   onsubmit="return confirm('${t('trash.confirmForceDelete')}')">
               <button type="submit" class="btn btn-danger btn-sm">${t('btn.forceDelete')}</button>
             </form>
-          </div>
+          </div>`
+        : `<span class="status-badge status-decommissioned">${t('admin.workspace.readOnly')}</span>`;
+      html += `<tr>
+        <td>
+          <div class="cell-name">${item.nameRu}</div>
+          ${item.nameEn && item.nameEn !== item.nameRu ? `<div class="cell-sub">${item.nameEn}</div>` : ''}
         </td>
+        <td class="cell-mono">${delDate}</td>
+        <td>${actions}</td>
       </tr>`;
     }
     html += '</tbody></table></div></div>';

@@ -87,8 +87,8 @@ router.get("/", async (req, res, next) => {
   try {
     const page  = Math.max(1, parseInt(req.query.page)  || 1);
     const limit = Math.min(100, Math.max(1, parseInt(req.query.limit) || 30));
-    const { search = "", locationId = "", manufacturerId = "", status = "" } = req.query;
-    const result = await svc.findMany({ page, limit, search, locationId, manufacturerId, status }, req.user);
+    const { search = "", locationId = "", manufacturerId = "", status = "", sort = "", dir = "" } = req.query;
+    const result = await svc.findMany({ page, limit, search, locationId, manufacturerId, status, sort, dir }, req.user);
     res.json(ok(result.items, { page, limit, total: result.total }));
   } catch (e) { next(e); }
 });

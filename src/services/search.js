@@ -7,7 +7,8 @@ const prisma = require("../utils/prisma");
 /**
  * Search across all FTS5 tables.
  * Returns grouped results: { reagents, consumables, equipment, protocols }
- * Workspace filtering: admin sees all; user sees only their activeWorkspace.
+ * Workspace filtering follows activeWorkspaceId (null = all workspaces), so
+ * users can browse other workspaces while editing stays membership-scoped.
  *
  * @param {string} query  - search string
  * @param {string} lang   - "ru" | "en"
@@ -23,8 +24,7 @@ async function search(query, lang = "ru", user = null, limit = 8) {
   const ftsQuery = escapeFts(q) + "*";
 
   // Build workspace filter: null = no filter (all data), number = filter to workspace
-  const isAdmin = !user || user.role === "admin";
-  const wsId    = user?.activeWorkspaceId ?? (isAdmin ? null : -1);
+  const wsId = user?.activeWorkspaceId ?? null;
 
   try {
     const [reagents, consumables, equipment, protocols] = await Promise.all([

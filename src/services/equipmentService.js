@@ -1,4 +1,10 @@
 const prisma = require("../utils/prisma");
+const {
+  readWorkspaceWhere,
+  resolveCreateWorkspaceId,
+  assertEditAccess,
+} = require("../utils/workspaceAccess");
+const { buildOrderBy } = require("../utils/listSort");
 
 const WS_SELECT = { select: { id: true, nameRu: true, nameEn: true } };
 
@@ -21,27 +27,27 @@ const VALID_STATUSES = ["WORKING", "REPAIR", "DECOMMISSIONED"];
 
 // ── Workspace helpers ─────────────────────────────────────
 
+const SORT_FIELDS = {
+  nameRu: "nameRu",
+  nameEn: "nameEn",
+  model: "model",
+  serialNumber: "serialNumber",
+  status: "status",
+  manufacturer: (dir) => ({ manufacturer: { name: dir } }),
+  location: (dir) => ({ location: { nameRu: dir } }),
+  workspace: (dir) => ({ workspace: { nameRu: dir } }),
+};
+
 function wsWhere(user) {
-  if (!user) return {};
-  if (user.role === "admin") {
-    return user.activeWorkspaceId ? { workspaceId: user.activeWorkspaceId } : {};
-  }
-  return { workspaceId: user.activeWorkspaceId ?? -1 };
+  return readWorkspaceWhere(user);
 }
 
 function assertAccess(item, user) {
-  if (!item) return;
-  if (!user || user.role === "admin") return;
-  if (item.workspaceId !== user.activeWorkspaceId) {
-    const err = new Error("Access denied");
-    err.status = 403;
-    throw err;
-  }
+  return assertEditAccess(item, user);
 }
 
 function resolveWorkspaceId(data, user) {
-  if (!user || user.role === "admin") return data.workspaceId ?? 1;
-  return user.activeWorkspaceId ?? 1;
+  return resolveCreateWorkspaceId(data, user);
 }
 
 // ── findMany ──────────────────────────────────────────────
@@ -50,6 +56,7 @@ async function findMany({
   page = 1, limit = 30,
   search = "",
   locationId, manufacturerId, supplierId, status,
+  sort = "", dir = "",
 } = {}, user = null) {
   const where = { deletedAt: null, ...wsWhere(user) };
 
@@ -72,7 +79,7 @@ async function findMany({
     prisma.equipment.findMany({
       where,
       include: INCLUDE,
-      orderBy: { nameRu: "asc" },
+      orderBy: buildOrderBy(sort, dir, SORT_FIELDS) || { nameRu: "asc" },
       skip,
       take: limit,
     }),
@@ -84,12 +91,10 @@ async function findMany({
 // ── findById ──────────────────────────────────────────────
 
 async function findById(id, user = null) {
-  const item = await prisma.equipment.findFirst({
+  return prisma.equipment.findFirst({
     where: { id, deletedAt: null },
     include: INCLUDE_FULL,
   });
-  assertAccess(item, user);
-  return item;
 }
 
 // ── create ────────────────────────────────────────────────
@@ -102,14 +107,16 @@ async function create(data, user = null) {
 // ── update ────────────────────────────────────────────────
 
 async function update(id, data, user = null) {
-  await findById(id, user);
+  const item = await findById(id, user);
+  assertAccess(item, user);
   return prisma.equipment.update({ where: { id }, data, include: INCLUDE });
 }
 
 // ── softDelete ────────────────────────────────────────────
 
 async function softDelete(id, user = null) {
-  await findById(id, user);
+  const item = await findById(id, user);
+  assertAccess(item, user);
   return prisma.equipment.update({ where: { id }, data: { deletedAt: new Date() } });
 }
 
@@ -155,7 +162,7 @@ async function findAllRaw(filters = {}, user = null) {
   return prisma.equipment.findMany({
     where,
     include: INCLUDE,
-    orderBy: { nameRu: "asc" },
+    orderBy: buildOrderBy(filters.sort, filters.dir, SORT_FIELDS) || { nameRu: "asc" },
   });
 }
 

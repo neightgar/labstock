@@ -172,7 +172,8 @@ Before writing a file from scratch, check if an analog exists in `~/Projects/hom
 * Session cookies: httpOnly, SameSite (default `lax`), Secure via `SESSION_COOKIE_SECURE` (`auto` follows the proxy scheme)
 * CSRF: same-origin Origin/Referer check for POST/PUT/PATCH/DELETE (`src/middleware/csrf.js`); `/api/*` is exempt and relies on the API key
 * REST API: `X-API-Key` header or an active browser session. Keys are administrator-only: `POST /profile/api-key` is guarded, `apiAuth` rejects keys of non-admin accounts, and the key card is hidden in the profile of regular users
-* Workspace isolation lives in services (`wsWhere` / `assertAccess`) and applies to trash restore/force-delete too
+* Workspace permissions live in `src/utils/workspaceAccess.js`: read queries follow the selected workspace filter (`activeWorkspaceId`, null = all workspaces), while create/update/delete/attachments/trash mutations require membership (`memberWorkspaceIds`; admins bypass). Views hide edit controls with `canEditWorkspace()` and show a “read-only” badge on foreign records
+* List sorting uses `sort`/`dir` query params and `src/utils/listSort.js`; columns with `data-sort` are sortable in reagents, consumables, equipment and orders (including relation fields such as manufacturer/location/workspace/creator)
 * Self-registration requires a verified e-mail and an allowed domain; when self-registration is enabled the account is created immediately after the workspace choice, otherwise an administrator approves the request (`src/services/registration.js`)
 * Every CUD operation (inventory, orders, protocols, users, workspaces, reference tables) writes to AuditLog
 

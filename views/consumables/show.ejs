@@ -6,6 +6,7 @@
   const expired  = item.expiryDate && new Date(item.expiryDate) < now;
   const expSoon  = !expired && item.expiryDate && new Date(item.expiryDate) < new Date(now.getTime() + 7*86400000);
   const lowStock = item.minQuantity != null && item.quantity <= item.minQuantity;
+  const editable = canEditWorkspace(item.workspaceId);
 
   function fmtDate(dt) {
     if (!dt) return null;
@@ -39,6 +40,9 @@
       <% } %>
     </div>
     <div class="detail-actions">
+      <% if (!editable) { %>
+        <span class="status-badge status-decommissioned"><%= t('admin.workspace.readOnly') %></span>
+      <% } else { %>
       <button type="button" class="btn btn-primary btn-sm btn-order"
               data-entity-type="consumable"
               data-entity-id="<%= item.id %>"
@@ -56,6 +60,7 @@
             onsubmit="return confirm('<%= t('confirm.delete') %>')" style="display:inline">
         <button type="submit" class="btn btn-danger btn-sm"><%= t('btn.delete') %></button>
       </form>
+      <% } %>
     </div>
   </div>
 
@@ -135,20 +140,24 @@
         <div class="attachment-row">
           <a class="attachment-name" href="/uploads/<%= att.filepath %>" target="_blank"><%= att.filename %></a>
           <span style="font-size:0.75rem;color:var(--text-muted)"><%= new Date(att.uploadedAt).toLocaleDateString(currentLang === 'ru' ? 'ru-RU' : 'en-GB') %></span>
+          <% if (editable) { %>
           <form method="post" action="/consumables/<%= item.id %>/attachments/<%= att.id %>/delete"
                 onsubmit="return confirm('<%= t('attachments.confirmDelete') %>')" style="display:inline">
             <button type="submit" class="attachment-del"><%= t('btn.delete') %></button>
           </form>
+          <% } %>
         </div>
       <% }) %>
     </div>
   <% } else { %>
     <p class="empty-text" style="text-align:left;padding:0;margin-bottom:14px"><%= t('attachments.empty') %></p>
   <% } %>
+  <% if (editable) { %>
   <form method="post" action="/consumables/<%= item.id %>/attachments" enctype="multipart/form-data" style="display:flex;gap:8px;align-items:center">
     <input type="file" name="file" style="font-size:0.82rem">
     <button type="submit" class="btn btn-ghost btn-sm"><%= t('attachments.upload') %></button>
   </form>
+  <% } %>
 </div>
 
 <div><a href="/consumables" class="btn btn-ghost btn-sm">← <%= t('btn.back') %></a></div>

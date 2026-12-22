@@ -112,12 +112,12 @@ router.get("/", async (req, res, next) => {
   try {
     const page  = Math.max(1, parseInt(req.query.page)  || 1);
     const limit = Math.min(100, Math.max(1, parseInt(req.query.limit) || 30));
-    const { search = "", locationId = "", manufacturerId = "" } = req.query;
+    const { search = "", locationId = "", manufacturerId = "", sort = "", dir = "" } = req.query;
 
     let expiry = "";
     if (req.query.expiring === "true" || req.query.expiring === "1") expiry = "soon";
 
-    const result = await svc.findMany({ page, limit, search, locationId, manufacturerId, expiry }, req.user);
+    const result = await svc.findMany({ page, limit, search, locationId, manufacturerId, expiry, sort, dir }, req.user);
 
     // lowStock post-filter (Prisma doesn't support col comparison directly)
     let items = result.items;

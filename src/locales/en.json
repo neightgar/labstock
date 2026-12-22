@@ -11,7 +11,7 @@
   "nav.equipment":   "Equipment",
   "nav.orders":      "Orders",
   "nav.protocols":   "Protocols",
-  "nav.references":  "References",
+  "nav.references":  "Warehouse references",
   "nav.search":      "Search...",
 
   "auth.login.title":       "Sign In",
@@ -99,7 +99,7 @@
   "dashboard.daysLeft":    "days",
   "dashboard.expired":     "expired",
 
-  "references.title":       "References",
+  "references.title":       "Warehouse references",
   "references.subtitle":    "Manage storage locations, manufacturers, suppliers and item types",
   "references.locations":   "Storage Locations",
   "references.manufacturers": "Manufacturers",
@@ -657,6 +657,7 @@
   "admin.workspace.active":      "Active workspace",
   "admin.workspace.allData":     "All workspaces",
   "admin.workspace.col":         "Workspace",
+  "admin.workspace.readOnly":    "Read-only",
 
   "admin.success.created":       "User created",
   "admin.success.updated":       "Changes saved",

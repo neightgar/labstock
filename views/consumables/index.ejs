@@ -3,7 +3,7 @@
   pageSubtitle = t('consumables.subtitle');
   active = 'consumables';
 
-  var showWsCol = currentUser && currentUser.role === 'admin' && !currentUser.activeWorkspaceId;
+  var showWsCol = currentUser && !currentUser.activeWorkspaceId;
   function wsColor(id) { return 'ws-c' + ((((id||1)-1)%8)+1); }
   function wsLabel(ws) {
     if (!ws) return '';
@@ -34,6 +34,8 @@
   <form class="toolbar-filters" method="get" action="/consumables">
     <input class="search-input" type="text" name="search"
       placeholder="<%= t('btn.search') %>" value="<%= query.search || '' %>">
+    <input type="hidden" name="sort" value="<%= query.sort || '' %>">
+    <input type="hidden" name="dir" value="<%= query.dir || '' %>">
 
     <select class="select-sm" name="typeId" onchange="this.form.submit()">
       <option value=""><%= t('consumables.allTypes') %></option>
@@ -107,12 +109,12 @@
     <thead>
       <tr>
         <th data-sort="nameRu"><%= t('reagents.col.name') %></th>
-        <th><%= t('consumables.col.type') %></th>
-        <th><%= t('reagents.col.manufacturer') %></th>
+        <th data-sort="type"><%= t('consumables.col.type') %></th>
+        <th data-sort="manufacturer"><%= t('reagents.col.manufacturer') %></th>
         <th data-sort="quantity"><%= t('reagents.col.quantity') %></th>
-        <th><%= t('reagents.col.location') %></th>
+        <th data-sort="location"><%= t('reagents.col.location') %></th>
         <th data-sort="expiryDate"><%= t('reagents.col.expiry') %></th>
-        <% if (showWsCol) { %><th><%= t('admin.workspace.col') %></th><% } %>
+        <% if (showWsCol) { %><th data-sort="workspace"><%= t('admin.workspace.col') %></th><% } %>
         <th></th>
       </tr>
     </thead>
@@ -123,6 +125,7 @@
         const expSoon  = !expired && item.expiryDate && new Date(item.expiryDate) < new Date(now.getTime() + 7*86400000);
         const lowStock = item.minQuantity != null && item.quantity <= item.minQuantity;
         const rowClass = expired ? 'row-danger' : lowStock ? 'row-warn' : '';
+        const editable = canEditWorkspace(item.workspaceId);
       %>
       <tr class="<%= rowClass %>">
         <td>
@@ -154,6 +157,7 @@
         <% } %>
         <td>
           <div class="table-actions">
+            <% if (editable) { %>
             <button type="button" class="med-action btn-order" title="<%= t('btn.order') %>"
                     data-entity-type="consumable"
                     data-entity-id="<%= item.id %>"
@@ -164,9 +168,11 @@
                     data-unit="<%= item.unit %>">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
             </button>
+            <% } %>
             <a href="/consumables/<%= item.id %>" class="med-action" title="<%= t('btn.view') %>">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
             </a>
+            <% if (editable) { %>
             <a href="/consumables/<%= item.id %>/edit" class="med-action" title="<%= t('btn.edit') %>">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
             </a>
@@ -176,6 +182,7 @@
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
               </button>
             </form>
+            <% } %>
           </div>
         </td>
       </tr>

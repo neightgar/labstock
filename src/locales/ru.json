@@ -11,7 +11,7 @@
   "nav.equipment":   "Оборудование",
   "nav.orders":      "Заказы",
   "nav.protocols":   "Протоколы",
-  "nav.references":  "Справочники",
+  "nav.references":  "Справочники склада",
   "nav.search":      "Поиск...",
 
   "auth.login.title":       "Вход в систему",
@@ -99,7 +99,7 @@
   "dashboard.daysLeft":    "дн.",
   "dashboard.expired":     "просрочен",
 
-  "references.title":       "Справочники",
+  "references.title":       "Справочники склада",
   "references.subtitle":    "Управление местами хранения, производителями, поставщиками и типами расходников",
   "references.locations":   "Места хранения",
   "references.manufacturers": "Производители",
@@ -657,6 +657,7 @@
   "admin.workspace.active":      "Активное пространство",
   "admin.workspace.allData":     "Все пространства",
   "admin.workspace.col":         "Пространство",
+  "admin.workspace.readOnly":    "Только просмотр",
 
   "admin.success.created":       "Пользователь создан",
   "admin.success.updated":       "Данные сохранены",

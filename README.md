@@ -14,9 +14,10 @@
 - **Soft delete & trash bin** — records are never permanently lost unless you choose
 - **Protocols (SOP)** — rich-text editor (Quill) with version history
 - **Order list** — active/received statuses, invoice number with shared PDF attachments, free-form comments, search and Excel export
-- **Workspaces** — isolate data between lab groups; admin sees all, users see their workspace
+- **Workspaces** — all users can browse every workspace; editing, creating and deleting are limited to the user's member workspaces. The header selector switches between a specific workspace and all workspaces (default: the user's workspace)
 - **Roles** — administrator and regular user
 - **Full-text search** — global FTS5 search across all entity types
+- **Sortable lists** — click column headers in Reagents, Consumables, Equipment and Orders to sort asc/desc
 - **QR codes** — generate and download QR codes for equipment cards
 - **Telegram Bot** — `/low`, `/expiring`, `/search`, `/orders`, daily push notifications
 - **Self-registration** — bot `/join` with work e-mail verification, domain allowlist and administrator approval

@@ -114,12 +114,12 @@ router.get("/", async (req, res, next) => {
   try {
     const page  = Math.max(1, parseInt(req.query.page)  || 1);
     const limit = Math.min(100, Math.max(1, parseInt(req.query.limit) || 30));
-    const { search = "", locationId = "", manufacturerId = "", typeId = "" } = req.query;
+    const { search = "", locationId = "", manufacturerId = "", typeId = "", sort = "", dir = "" } = req.query;
 
     let expiry = "";
     if (req.query.expiring === "true" || req.query.expiring === "1") expiry = "soon";
 
-    const result = await svc.findMany({ page, limit, search, locationId, manufacturerId, typeId, expiry }, req.user);
+    const result = await svc.findMany({ page, limit, search, locationId, manufacturerId, typeId, expiry, sort, dir }, req.user);
 
     let items = result.items;
     if (req.query.sterile === "true" || req.query.sterile === "1")

@@ -11,10 +11,13 @@ function isPublicPath(path) {
  * Resolve active workspace for a regular user.
  * From session if valid, otherwise first membership.
  */
-function resolveActiveWorkspace(sessionId, workspaces) {
-  if (!workspaces || workspaces.length === 0) return null;
-  if (sessionId && workspaces.some((w) => w.id === sessionId)) return sessionId;
-  return workspaces[0].id;
+function resolveActiveWorkspace(sessionId, workspaces, fallbackId = null) {
+  // null is an explicit “all workspaces” selection
+  if (sessionId === null) return null;
+  if (sessionId !== undefined && workspaces?.some((w) => w.id === Number(sessionId))) {
+    return Number(sessionId);
+  }
+  return fallbackId ?? workspaces?.[0]?.id ?? null;
 }
 
 async function requireAuth(req, res, next) {
@@ -31,16 +34,23 @@ async function requireAuth(req, res, next) {
       });
 
       if (user) {
+        // Every user can browse every workspace; edit access is checked separately
+        // against the membership list.
+        const allWorkspaces = await prisma.workspace.findMany({ orderBy: { id: "asc" } });
+        user.workspaces = allWorkspaces;
+        user.memberWorkspaceIds = user.role === "admin"
+          ? null
+          : user.workspaceMembers.map((m) => m.workspaceId);
+
         if (user.role === "admin") {
-          // Admin: load all workspaces; allow session-based workspace filter (null = all data)
-          user.workspaces = await prisma.workspace.findMany({ orderBy: { id: "asc" } });
+          // Admin: null = all data
           user.activeWorkspaceId = req.session.activeWorkspaceId ?? null;
         } else {
-          // Regular user: workspaces from memberships, validate active workspace
-          user.workspaces = user.workspaceMembers.map((m) => m.workspace);
+          const fallbackId = user.memberWorkspaceIds[0] ?? null;
           user.activeWorkspaceId = resolveActiveWorkspace(
             req.session.activeWorkspaceId,
-            user.workspaces
+            allWorkspaces,
+            fallbackId
           );
           // Sync session if the resolved ID differs (e.g. first login)
           if (user.activeWorkspaceId !== req.session.activeWorkspaceId) {

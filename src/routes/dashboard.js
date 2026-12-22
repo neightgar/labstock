@@ -88,7 +88,7 @@ router.get("/", async (req, res, next) => {
       workspace_id: r.workspace_id !== undefined ? Number(r.workspace_id) : null,
     }));
 
-    const isAdminAllData = user?.role === "admin" && !wsId;
+    const isAllData = !wsId;
 
     res.render("dashboard", {
       reagentCount,
@@ -99,7 +99,7 @@ router.get("/", async (req, res, next) => {
       lowStockItems:     normalize(lowStockItems),
       expiredItems:      normalize(expiredItems),
       expiringSoonItems: normalize(expiringSoonItems),
-      isAdminAllData,
+      isAllData,
       wsMap,
       // Keep legacy counts for backward compat
       lowStock: lowStockItems.length,

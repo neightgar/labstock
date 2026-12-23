@@ -69,12 +69,12 @@ async function getUsageMap() {
   const [reagents, cellCultures] = await Promise.all([
     prisma.reagent.groupBy({
       by: ["locationId"],
-      where: { deletedAt: null, locationId: { not: null } },
+      where: { deletedAt: null },
       _count: { _all: true },
     }),
     prisma.cellCulture.groupBy({
       by: ["locationId"],
-      where: { deletedAt: null, locationId: { not: null } },
+      where: { deletedAt: null },
       _count: { _all: true },
     }),
   ]);

@@ -81,6 +81,8 @@ model Reagent {
   supplierCatalogNumber   String?       @map("supplier_catalog_number")
   quantity                Float
   unit                    String
+  trackingMode            String        @default("CONTENT") @map("tracking_mode") // CONTENT | PACKAGE
+  packageUnit             String?       @map("package_unit")
   packSize                Float?        @map("pack_size")
   packUnit                String?       @map("pack_unit")
   minQuantity             Float?        @map("min_quantity")

@@ -4,12 +4,38 @@ const GROUPS = {
   pieces: { шт: 1, уп: 1, амп: 1, фл: 1 },
 };
 
+const CONTENT_UNITS = new Set(["кг", "г", "мг", "мкг", "л", "мл", "мкл"]);
+
+function normalizeUnit(unit) {
+  return String(unit || "").trim().toLowerCase();
+}
+
+function isContentUnit(unit) {
+  return CONTENT_UNITS.has(normalizeUnit(unit));
+}
+
+function inferTrackingMode(unit) {
+  return isContentUnit(unit) ? "CONTENT" : "PACKAGE";
+}
+
 function findGroup(unit) {
-  const u = unit.toLowerCase().trim();
+  const u = normalizeUnit(unit);
   for (const [group, units] of Object.entries(GROUPS)) {
     if (u in units) return { group, factor: units[u] };
   }
   return null;
+}
+
+/** Convert value between compatible units (mass/volume); null when incompatible. */
+function convertQuantity(value, fromUnit, toUnit) {
+  const from = normalizeUnit(fromUnit);
+  const to = normalizeUnit(toUnit);
+  if (!from || !to) return null;
+  if (from === to) return Number(value);
+  const fg = findGroup(from);
+  const tg = findGroup(to);
+  if (!fg || !tg || fg.group !== tg.group) return null;
+  return parseFloat((Number(value) * fg.factor / tg.factor).toFixed(6));
 }
 
 /**
@@ -50,4 +76,7 @@ function applyChange(currentQty, currentUnit, changeValue, changeUnit) {
   return parseFloat((newBase / cur.factor).toFixed(6));
 }
 
-module.exports = { parseChange, applyChange };
+module.exports = {
+  parseChange, applyChange,
+  isContentUnit, inferTrackingMode, convertQuantity, normalizeUnit,
+};

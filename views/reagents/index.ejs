@@ -136,10 +136,16 @@
         <td class="cell-mono"><%= item.casNumber || '—' %></td>
         <td><%= item.manufacturer?.name || '—' %></td>
         <td>
+          <% const trackingMode = item.trackingMode === 'PACKAGE' ? 'PACKAGE' : 'CONTENT'; %>
           <span class="cell-qty <%= lowStock ? 'cell-qty-low' : '' %>"><%= item.quantity %></span>
-          <span class="cell-sub"><%= item.unit %><% if (item.minQuantity != null) { %> / <%= item.minQuantity %><% } %></span>
-          <% if (item.packSize != null) { %>
-            <div class="cell-sub">1 <%= item.unit %> = <%= item.packSize %> <%= item.packUnit || '' %></div>
+          <span class="cell-sub"><%= item.unit %><% if (item.minQuantity != null) { %> / <%= item.minQuantity %><% } %> · <%= t('reagents.mode.' + trackingMode) %></span>
+          <% if (trackingMode === 'PACKAGE' && item.contentEquivalent != null) { %>
+            <div class="cell-sub">≈ <%= item.contentEquivalent %> <%= item.contentUnit || '' %></div>
+          <% } else if (trackingMode === 'CONTENT' && item.packageCount != null) { %>
+            <div class="cell-sub">≈ <%= item.packageCount %> <%= item.packageLabel || '' %></div>
+          <% } %>
+          <% if (item.packSize != null && item.packUnit) { %>
+            <div class="cell-sub"><%= t('reagents.package.relation', { package: item.packageLabel || item.unit, size: item.packSize, unit: item.packUnit }) %></div>
           <% } %>
         </td>
         <td><%= item.locationPath || (item.location ? (currentLang === 'ru' ? item.location.nameRu : item.location.nameEn) : '—') %></td>

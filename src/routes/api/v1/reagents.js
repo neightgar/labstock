@@ -9,8 +9,19 @@ const { createRouter } = require("../../../utils/router");
 const svc = require("../../../services/reagentService");
 const { logAudit } = require("../../../middleware/audit");
 const { ok, err, parseId } = require("./_helpers");
+const { isContentUnit, inferTrackingMode } = require("../../../utils/unitConverter");
 
 const router = createRouter();
+
+function validateModeUnit(mode, unit) {
+  if (mode === "CONTENT" && !isContentUnit(unit)) {
+    return "CONTENT tracking mode requires a mass or volume unit (e.g. г, мг, мл, л)";
+  }
+  if (mode === "PACKAGE" && isContentUnit(unit)) {
+    return "PACKAGE tracking mode requires a package unit (e.g. фл, банка, уп, шт)";
+  }
+  return null;
+}
 
 // ── Validation ────────────────────────────────────────────
 
@@ -73,6 +84,28 @@ function buildPayload(body, { partial = false } = {}) {
     if (typeof body.unit !== "string" || !body.unit.trim())
       return { error: { code: "VALIDATION_ERROR", message: "unit is required" } };
     d.unit = body.unit.trim();
+  }
+
+  if (Object.prototype.hasOwnProperty.call(body, "trackingMode")) {
+    const mode = String(body.trackingMode || "").trim().toUpperCase();
+    if (!["CONTENT", "PACKAGE"].includes(mode))
+      return { error: { code: "VALIDATION_ERROR", message: "trackingMode must be CONTENT or PACKAGE" } };
+    d.trackingMode = mode;
+  }
+  if (Object.prototype.hasOwnProperty.call(body, "packageUnit")) {
+    d.packageUnit = body.packageUnit != null && body.packageUnit !== ""
+      ? String(body.packageUnit).trim() || null
+      : null;
+  }
+
+  if (!partial) {
+    if (!d.trackingMode) d.trackingMode = inferTrackingMode(d.unit);
+    const modeError = validateModeUnit(d.trackingMode, d.unit);
+    if (modeError) return { error: { code: "VALIDATION_ERROR", message: modeError } };
+    if (d.trackingMode === "PACKAGE") d.packageUnit = d.unit;
+  } else if (d.unit && d.trackingMode) {
+    const modeError = validateModeUnit(d.trackingMode, d.unit);
+    if (modeError) return { error: { code: "VALIDATION_ERROR", message: modeError } };
   }
 
   if (Object.prototype.hasOwnProperty.call(body, "packSize")) {
@@ -219,7 +252,9 @@ router.get("/:id", async (req, res, next) => {
  *                     expiryDate:   { type: string, format: date }
  *                     receivedDate: { type: string, format: date }
  *               unit:           { type: string, description: Accounting unit code (e.g. мл, г, фл) }
- *               packSize:       { type: number, description: Reference amount in one consumer package }
+ *               trackingMode:   { type: string, enum: [CONTENT, PACKAGE], description: CONTENT = mass/volume, PACKAGE = packages }
+ *               packageUnit:    { type: string, description: Container/package label (e.g. фл, банка, коробка) }
+ *               packSize:       { type: number, description: Amount of content in one package (used for conversion/display) }
  *               packUnit:       { type: string, description: Unit of packSize (e.g. мл) }
  *               casNumber:      { type: string }
  *               formula:        { type: string }
@@ -274,6 +309,14 @@ router.put("/:id", async (req, res, next) => {
     if (error) return res.status(400).json({ success: false, error });
     const before = await svc.findById(id, req.user);
     if (!before) return res.status(404).json(err("NOT_FOUND", "Reagent not found"));
+    if (payload.unit && !payload.trackingMode) {
+      payload.trackingMode = inferTrackingMode(payload.unit);
+    }
+    const nextMode = payload.trackingMode ?? before.trackingMode;
+    const nextUnit = payload.unit ?? before.unit;
+    const modeError = validateModeUnit(nextMode, nextUnit);
+    if (modeError) return res.status(400).json({ success: false, error: { code: "VALIDATION_ERROR", message: modeError } });
+    if (nextMode === "PACKAGE") payload.packageUnit = nextUnit;
     const item = await svc.update(id, payload, req.user);
     await logAudit(req.apiUserId, "reagent", id, "UPDATE", { before, after: payload });
     res.json(ok(item));

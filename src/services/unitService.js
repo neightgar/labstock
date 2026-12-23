@@ -68,6 +68,7 @@ async function updateUnit(id, body = {}) {
         await tx.reagent.updateMany({ where: { unit: existing.code }, data: { unit: code } });
         await tx.orderItem.updateMany({ where: { unit: existing.code }, data: { unit: code } });
         await tx.reagent.updateMany({ where: { packUnit: existing.code }, data: { packUnit: code } });
+        await tx.reagent.updateMany({ where: { packageUnit: existing.code }, data: { packageUnit: code } });
         return tx.unit.update({ where: { id }, data, select: UNIT_SELECT });
       });
 
@@ -78,12 +79,13 @@ async function deleteUnit(id) {
   const existing = await prisma.unit.findUnique({ where: { id } });
   if (!existing) return { ok: false, error: "not_found" };
 
-  const [r, o, rp] = await Promise.all([
+  const [r, o, rp, rpkg] = await Promise.all([
     prisma.reagent.count({ where: { unit: existing.code } }),
     prisma.orderItem.count({ where: { unit: existing.code } }),
     prisma.reagent.count({ where: { packUnit: existing.code } }),
+    prisma.reagent.count({ where: { packageUnit: existing.code } }),
   ]);
-  if (r + o + rp > 0) return { ok: false, error: "in_use" };
+  if (r + o + rp + rpkg > 0) return { ok: false, error: "in_use" };
 
   await prisma.unit.delete({ where: { id } });
   return { ok: true, unit: existing };

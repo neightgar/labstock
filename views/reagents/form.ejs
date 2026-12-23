@@ -4,6 +4,12 @@
   active      = 'reagents';
   const action = isEdit ? `/reagents/${item.id}` : '/reagents';
 
+  const CONTENT_CODES = ['кг', 'г', 'мг', 'мкг', 'л', 'мл', 'мкл'];
+  function isContentCode(code) {
+    return CONTENT_CODES.includes(String(code || '').trim().toLowerCase());
+  }
+  const trackingMode = item?.trackingMode === 'PACKAGE' ? 'PACKAGE' : 'CONTENT';
+
   function fmtDateInput(dt) {
     if (!dt) return '';
     return new Date(dt).toISOString().slice(0, 10);
@@ -79,6 +85,21 @@
 
   <p class="form-section-title" style="margin-top:4px"><%= t('reagents.section.stock') %></p>
 
+  <div class="field">
+    <label class="field-label"><%= t('reagents.field.trackingMode') %> *</label>
+    <div class="mode-options">
+      <label class="radio-label">
+        <input type="radio" name="trackingMode" value="CONTENT" <%= trackingMode === 'CONTENT' ? 'checked' : '' %>>
+        <span><%= t('reagents.mode.CONTENT') %></span>
+      </label>
+      <label class="radio-label">
+        <input type="radio" name="trackingMode" value="PACKAGE" <%= trackingMode === 'PACKAGE' ? 'checked' : '' %>>
+        <span><%= t('reagents.mode.PACKAGE') %></span>
+      </label>
+    </div>
+    <span class="field-hint"><%= t('reagents.field.trackingModeHint') %></span>
+  </div>
+
   <div class="field-row">
     <div class="field">
       <label class="field-label"><%= t('reagents.field.totalQuantity') %></label>
@@ -92,13 +113,16 @@
       <label class="field-label"><%= t('reagents.field.unit') %> *</label>
       <select name="unit" required>
         <option value=""><%= t('reagents.field.unitPlaceholder') %></option>
-        <% (typeof units !== 'undefined' ? units : []).forEach(function(u) { %>
-          <option value="<%= u.code %>" <%= item?.unit === u.code ? 'selected' : '' %>>
+        <% (typeof units !== 'undefined' ? units : []).forEach(function(u) {
+          const content = isContentCode(u.code);
+          const allowed = trackingMode === 'PACKAGE' ? !content : content;
+        %>
+          <option value="<%= u.code %>" data-kind="<%= content ? 'content' : 'package' %>" <%= item?.unit === u.code ? 'selected' : '' %> <%= allowed ? '' : 'hidden disabled' %>>
             <%= u.code %>
           </option>
         <% }); %>
         <% if (item?.unit && !(typeof units !== 'undefined' && units.some(function(u) { return u.code === item.unit; }))) { %>
-          <option value="<%= item.unit %>" selected><%= item.unit %></option>
+          <option value="<%= item.unit %>" data-kind="<%= isContentCode(item.unit) ? 'content' : 'package' %>" selected><%= item.unit %></option>
         <% } %>
       </select>
       <span class="field-hint"><%= t('reagents.field.unitHint') %></span>
@@ -140,6 +164,24 @@
         </div>
       <% }); %>
     </div>
+  </div>
+
+  <div class="field" id="package-unit-field" <%= trackingMode === 'PACKAGE' ? 'hidden' : '' %>>
+    <label class="field-label"><%= t('reagents.field.packageUnit') %></label>
+    <select name="packageUnit">
+      <option value=""><%= t('reagents.field.packageUnitPlaceholder') %></option>
+      <% (typeof units !== 'undefined' ? units : []).forEach(function(u) {
+        if (isContentCode(u.code)) return;
+      %>
+        <option value="<%= u.code %>" <%= item?.packageUnit === u.code ? 'selected' : '' %>>
+          <%= u.code %>
+        </option>
+      <% }); %>
+      <% if (item?.packageUnit && !(typeof units !== 'undefined' && units.some(function(u) { return u.code === item.packageUnit && !isContentCode(u.code); }))) { %>
+        <option value="<%= item.packageUnit %>" selected><%= item.packageUnit %></option>
+      <% } %>
+    </select>
+    <span class="field-hint"><%= t('reagents.field.packageUnitHint') %></span>
   </div>
 
   <div class="field-row">
@@ -203,7 +245,40 @@
   var totalEl = document.getElementById('batch-total');
   var totalUnitEl = document.getElementById('batch-total-unit');
   var unitSelect = document.querySelector('select[name="unit"]');
+  var packageField = document.getElementById('package-unit-field');
+  var modeInputs = document.querySelectorAll('input[name="trackingMode"]');
   if (!rowsEl || !addBtn) return;
+
+  function currentMode() {
+    var checked = document.querySelector('input[name="trackingMode"]:checked');
+    return checked ? checked.value : 'CONTENT';
+  }
+
+  function filterModeFields() {
+    var mode = currentMode();
+    var kind = mode === 'CONTENT' ? 'content' : 'package';
+
+    if (unitSelect) {
+      var currentValue = unitSelect.value;
+      var selectedVisible = false;
+      Array.from(unitSelect.options).forEach(function (opt) {
+        if (!opt.value) return;
+        var ok = opt.dataset.kind === kind;
+        opt.hidden = !ok;
+        opt.disabled = !ok;
+        if (ok && opt.value === currentValue) selectedVisible = true;
+      });
+      if (currentValue && !selectedVisible) {
+        var first = Array.from(unitSelect.options).find(function (opt) {
+          return opt.value && !opt.disabled;
+        });
+        unitSelect.value = first ? first.value : '';
+      }
+    }
+
+    if (packageField) packageField.hidden = mode !== 'CONTENT';
+    updateTotal();
+  }
 
   function updateTotal() {
     var sum = 0;
@@ -245,6 +320,9 @@
   rowsEl.querySelectorAll('[data-batch-row]').forEach(bindRemove);
   rowsEl.addEventListener('input', updateTotal);
   if (unitSelect) unitSelect.addEventListener('change', updateTotal);
+  modeInputs.forEach(function (input) {
+    input.addEventListener('change', filterModeFields);
+  });
   addBtn.addEventListener('click', function () {
     var row = createRow();
     rowsEl.appendChild(row);
@@ -252,7 +330,7 @@
     updateTotal();
   });
 
-  updateTotal();
+  filterModeFields();
 }());
 </script>
 

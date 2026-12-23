@@ -1,4 +1,5 @@
 const ExcelJS = require("exceljs");
+const { inferTrackingMode } = require("../utils/unitConverter");
 
 function fmtDate(dt) {
   if (!dt) return "";
@@ -10,7 +11,7 @@ const REAGENT_COLS = [
   "Производитель", "Кат. номер", "Поставщик", "Артикул поставщика",
   "Количество", "Ед.", "Мин. кол-во",
   "Место хранения", "Срок годности", "Дата получения", "Примечания",
-  "Упаковка", "Ед. упаковки",
+  "Упаковка", "Ед. упаковки", "Упаковка (тара)", "Режим учёта",
 ];
 
 function reagentRows(items) {
@@ -20,7 +21,8 @@ function reagentRows(items) {
     r.supplier?.name || "", r.supplierCatalogNumber || "",
     r.quantity, r.unit, r.minQuantity ?? "",
     r.location?.nameRu || "", fmtDate(r.expiryDate), fmtDate(r.receivedDate), r.notes || "",
-    r.packSize ?? "", r.packUnit || "",
+    r.packSize ?? "", r.packUnit || "", r.packageUnit || "",
+    r.trackingMode || inferTrackingMode(r.unit),
   ]);
 }
 

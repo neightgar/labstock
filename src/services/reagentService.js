@@ -5,8 +5,45 @@ const {
   assertEditAccess,
 } = require("../utils/workspaceAccess");
 const { buildOrderBy } = require("../utils/listSort");
+const { inferTrackingMode, convertQuantity } = require("../utils/unitConverter");
 
 const WS_SELECT = { select: { id: true, nameRu: true, nameEn: true } };
+const TRACKING_MODES = new Set(["CONTENT", "PACKAGE"]);
+
+function resolveTrackingMode(mode, unit) {
+  const normalized = String(mode || "").trim().toUpperCase();
+  if (TRACKING_MODES.has(normalized)) return normalized;
+  return inferTrackingMode(unit);
+}
+
+/** Adds stock display fields based on tracking mode and package size. */
+function decorateReagentStock(item) {
+  if (!item) return item;
+  const trackingMode = resolveTrackingMode(item.trackingMode, item.unit);
+  const packageLabel = item.packageUnit || (trackingMode === "PACKAGE" ? item.unit : "");
+  const packSize = Number(item.packSize);
+  const packUnit = item.packUnit || "";
+  let packageCount = null;
+  let contentEquivalent = null;
+
+  if (Number.isFinite(packSize) && packSize > 0 && packUnit) {
+    if (trackingMode === "PACKAGE") {
+      contentEquivalent = parseFloat((Number(item.quantity || 0) * packSize).toFixed(6));
+    } else {
+      const inPackUnit = convertQuantity(Number(item.quantity || 0), item.unit, packUnit);
+      if (inPackUnit != null) packageCount = parseFloat((inPackUnit / packSize).toFixed(2));
+    }
+  }
+
+  return {
+    ...item,
+    trackingMode,
+    packageLabel,
+    packageCount,
+    contentEquivalent,
+    contentUnit: packUnit || null,
+  };
+}
 
 const BATCHES_INCLUDE = {
   orderBy: [{ expiryDate: "asc" }, { id: "asc" }],
@@ -161,16 +198,22 @@ async function findMany({
     }),
   ]);
 
-  return { items, total, page, pages: Math.ceil(total / limit) || 1 };
+  return {
+    items: items.map(decorateReagentStock),
+    total,
+    page,
+    pages: Math.ceil(total / limit) || 1,
+  };
 }
 
 // ── findById ──────────────────────────────────────────────
 
 async function findById(id, user = null) {
-  return prisma.reagent.findFirst({
+  const item = await prisma.reagent.findFirst({
     where: { id, deletedAt: null },
     include: INCLUDE_FULL,
   });
+  return decorateReagentStock(item);
 }
 
 // ── create ────────────────────────────────────────────────
@@ -186,9 +229,14 @@ async function create(data, user = null) {
 
   const { quantity, expiryDate, receivedDate, ...fields } = rest;
   const summary = summarizeBatches(batches);
+  const trackingMode = resolveTrackingMode(fields.trackingMode, fields.unit);
 
   const payload = {
     ...fields,
+    trackingMode,
+    packageUnit: trackingMode === "PACKAGE"
+      ? fields.unit
+      : (fields.packageUnit?.trim() || null),
     ...summary,
     workspaceId: resolveWorkspaceId(rest, user),
   };
@@ -196,7 +244,8 @@ async function create(data, user = null) {
     payload.batches = { create: batches };
   }
 
-  return prisma.reagent.create({ data: payload, include: INCLUDE });
+  const created = await prisma.reagent.create({ data: payload, include: INCLUDE });
+  return decorateReagentStock(created);
 }
 
 // ── update ────────────────────────────────────────────────
@@ -243,6 +292,20 @@ async function update(id, data, user = null) {
     ? summarizeBatches(nextBatches)
     : summarizeBatches(item.batches || []);
 
+  const updates = { ...fields };
+  if (Object.prototype.hasOwnProperty.call(rest, "packageUnit")) {
+    updates.packageUnit = rest.packageUnit?.trim() || null;
+  }
+  if (Object.prototype.hasOwnProperty.call(rest, "trackingMode") ||
+      Object.prototype.hasOwnProperty.call(rest, "unit")) {
+    const nextUnit = Object.prototype.hasOwnProperty.call(rest, "unit") ? rest.unit : item.unit;
+    const nextMode = Object.prototype.hasOwnProperty.call(rest, "trackingMode")
+      ? resolveTrackingMode(rest.trackingMode, nextUnit)
+      : resolveTrackingMode(null, nextUnit);
+    updates.trackingMode = nextMode;
+    if (nextMode === "PACKAGE") updates.packageUnit = nextUnit;
+  }
+
   return prisma.$transaction(async (tx) => {
     if (nextBatches) {
       await tx.reagentBatch.deleteMany({ where: { reagentId: Number(id) } });
@@ -252,11 +315,12 @@ async function update(id, data, user = null) {
         });
       }
     }
-    return tx.reagent.update({
+    const updated = await tx.reagent.update({
       where: { id: Number(id) },
-      data: { ...fields, ...summary },
+      data: { ...updates, ...summary },
       include: INCLUDE,
     });
+    return decorateReagentStock(updated);
   });
 }
 
@@ -289,11 +353,12 @@ async function forceDelete(id, user = null) {
 
 async function findDeleted(user = null) {
   const where = { deletedAt: { not: null }, ...wsWhere(user) };
-  return prisma.reagent.findMany({
+  const items = await prisma.reagent.findMany({
     where,
     include: INCLUDE,
     orderBy: { deletedAt: "desc" },
   });
+  return items.map(decorateReagentStock);
 }
 
 async function findAllRaw(filters = {}, user = null) {
@@ -309,11 +374,12 @@ async function findAllRaw(filters = {}, user = null) {
   if (filters.supplierId)     where.supplierId     = parseInt(filters.supplierId);
   expiryFilter(where, filters.expiry);
 
-  return prisma.reagent.findMany({
+  const items = await prisma.reagent.findMany({
     where,
     include: INCLUDE,
     orderBy: buildOrderBy(filters.sort, filters.dir, SORT_FIELDS) || { nameRu: "asc" },
   });
+  return items.map(decorateReagentStock);
 }
 
 /** Change one batch quantity (Telegram edit) and recalculate reagent summary. */
@@ -348,4 +414,5 @@ module.exports = {
   softDelete, restore, forceDelete, findAnyById,
   findDeleted, findAllRaw,
   normalizeBatchList, summarizeBatches, updateBatchQuantity,
+  decorateReagentStock, resolveTrackingMode,
 };

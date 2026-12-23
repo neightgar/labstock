@@ -13,6 +13,7 @@
   });
   const lowStock = item.minQuantity != null && item.quantity <= item.minQuantity;
   const editable = canEditWorkspace(item.workspaceId);
+  const trackingMode = item.trackingMode === 'PACKAGE' ? 'PACKAGE' : 'CONTENT';
 
   function fmtDate(dt) {
     if (!dt) return null;
@@ -109,13 +110,22 @@
       <span class="detail-label"><%= t('reagents.field.quantity') %></span>
       <span class="detail-value <%= lowStock ? 'text-warn' : '' %>">
         <strong><%= item.quantity %></strong> <%= item.unit %>
+        <% if (trackingMode === 'PACKAGE' && item.contentEquivalent != null) { %>
+          <span style="color:var(--text-muted);font-size:0.8rem"> (≈ <%= item.contentEquivalent %> <%= item.contentUnit || '' %>)</span>
+        <% } else if (trackingMode === 'CONTENT' && item.packageCount != null) { %>
+          <span style="color:var(--text-muted);font-size:0.8rem"> (≈ <%= item.packageCount %> <%= item.packageLabel || '' %>)</span>
+        <% } %>
         <% if (item.minQuantity != null) { %>
           <span style="color:var(--text-muted);font-size:0.8rem"> (мин. <%= item.minQuantity %>)</span>
         <% } %>
-        <% if (item.packSize != null) { %>
-          <span style="color:var(--text-muted);font-size:0.8rem"> · 1 <%= item.unit %> = <%= item.packSize %> <%= item.packUnit || '' %></span>
+        <% if (item.packSize != null && item.packUnit) { %>
+          <span style="color:var(--text-muted);font-size:0.8rem"> · <%= t('reagents.package.relation', { package: item.packageLabel || item.unit, size: item.packSize, unit: item.packUnit }) %></span>
         <% } %>
       </span>
+    </div>
+    <div class="detail-field">
+      <span class="detail-label"><%= t('reagents.field.trackingMode') %></span>
+      <span class="detail-value"><%= t('reagents.mode.' + trackingMode) %></span>
     </div>
     <div class="detail-field">
       <span class="detail-label"><%= t('reagents.field.location') %></span>

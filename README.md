@@ -12,7 +12,7 @@
 
 - **Reagents** — inventory management with expiry-date batches (total quantity = sum of batches), filters, pagination, and XLSX import/export
 - **Cell Culture Bank** — sample cards with storage location, cell/position, cell culture, supply date, freeze date, passage and number of samples
-- **Measurement units & packaging** — units dictionary (g, mL, pcs, bottle, pack…), accounting in consumer packages and reference amount per pack (e.g. 500 mL per bottle); unit selection from the dictionary in item forms, orders and API
+- **Measurement units & packaging** — units dictionary (g, mL, pcs, bottle, jar, box…), per-reagent accounting mode: by mass/volume (e.g. subtract 10 mg from 1 g) or by packages (e.g. subtract 1 bottle), plus package content (e.g. 500 mL per bottle) for equivalent display; unit selection from the dictionary in item forms, orders and API
 - **Soft delete & trash bin** — records are never permanently lost unless you choose
 - **Protocols (SOP)** — rich-text editor (Quill) with version history
 - **Order list** — active/received statuses, invoice number with shared PDF attachments, free-form comments, search and Excel export; the package/order unit is optional and auto-filled from the linked item

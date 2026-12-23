@@ -1,6 +1,7 @@
 const ExcelJS = require("exceljs");
 const fs = require("fs");
 const prisma = require("../utils/prisma");
+const { isContentUnit, inferTrackingMode } = require("../utils/unitConverter");
 
 function toDate(val) {
   if (!val) return null;
@@ -63,7 +64,7 @@ async function findOrCreateUnit(code) {
  * 5: Производитель, 6: Кат. номер, 7: Поставщик, 8: Артикул поставщика,
  * 9: Количество, 10: Ед., 11: Мин. кол-во, 12: Место хранения,
  * 13: Срок годности, 14: Дата получения, 15: Примечания,
- * 16: Упаковка (объём/вес), 17: Ед. упаковки
+ * 16: Упаковка (объём/вес), 17: Ед. упаковки, 18: Упаковка (тара), 19: Режим учёта
  */
 async function importReagents(filePath, userId, workspaceId = 1) {
   const wb = new ExcelJS.Workbook();
@@ -104,6 +105,8 @@ async function importReagents(filePath, userId, workspaceId = 1) {
       notes:        String(vals[15] || "").trim() || null,
       packSize:     toFloat(vals[16]),
       packUnit:     String(vals[17] || "").trim() || null,
+      packageUnit:  String(vals[18] || "").trim() || null,
+      trackingMode: String(vals[19] || "").trim().toUpperCase() || null,
     });
   });
 
@@ -114,6 +117,15 @@ async function importReagents(filePath, userId, workspaceId = 1) {
     const locationId     = await findOrCreateLocation(raw._location);
     const unit           = await findOrCreateUnit(raw.unit);
     const packUnit       = await findOrCreateUnit(raw.packUnit);
+    let trackingMode = raw.trackingMode;
+    if (!["CONTENT", "PACKAGE"].includes(trackingMode) ||
+        (trackingMode === "CONTENT" && !isContentUnit(unit)) ||
+        (trackingMode === "PACKAGE" && isContentUnit(unit))) {
+      trackingMode = inferTrackingMode(unit);
+    }
+    const packageUnit = trackingMode === "PACKAGE"
+      ? unit
+      : (raw.packageUnit && !isContentUnit(raw.packageUnit) ? await findOrCreateUnit(raw.packageUnit) : null);
     await prisma.reagent.create({
       data: {
         nameRu: raw.nameRu,
@@ -126,6 +138,8 @@ async function importReagents(filePath, userId, workspaceId = 1) {
         supplierCatalogNumber: raw.supplierCatalogNumber,
         quantity: raw.quantity,
         unit,
+        trackingMode,
+        packageUnit,
         packSize: raw.packSize,
         packUnit,
         minQuantity: raw.minQuantity,

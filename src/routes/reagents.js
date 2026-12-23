@@ -9,6 +9,7 @@ const { logAudit } = require("../middleware/audit");
 const { invalidateUnitsCache } = require("../middleware/injectLocals");
 const { upload, normalizeFilename } = require("../utils/upload");
 const { assertEditAccess, resolveCreateWorkspaceId } = require("../utils/workspaceAccess");
+const { isContentUnit, inferTrackingMode } = require("../utils/unitConverter");
 const locationSvc = require("../services/locationService");
 
 const router = createRouter();
@@ -47,6 +48,25 @@ function buildPayload(body) {
   const unit = body.unit?.trim();
   if (!unit) errors.push("unit обязательно");
   else data.unit = unit;
+
+  const rawMode = String(body.trackingMode || "").trim().toUpperCase();
+  const trackingMode = rawMode || (unit ? inferTrackingMode(unit) : "CONTENT");
+  if (!["CONTENT", "PACKAGE"].includes(trackingMode)) {
+    errors.push("trackingMode должен быть CONTENT или PACKAGE");
+  } else {
+    data.trackingMode = trackingMode;
+    if (unit) {
+      if (trackingMode === "CONTENT" && !isContentUnit(unit)) {
+        errors.push("Для учёта по массе/объёму выберите единицу массы или объёма (г, мг, мл, л и т.д.)");
+      }
+      if (trackingMode === "PACKAGE" && isContentUnit(unit)) {
+        errors.push("Для учёта по упаковкам выберите единицу упаковки (фл, банка, уп, шт и т.д.)");
+      }
+    }
+    data.packageUnit = trackingMode === "PACKAGE"
+      ? (unit || null)
+      : (body.packageUnit?.trim() || null);
+  }
 
   const packSizeRaw = body.packSize !== "" && body.packSize != null
     ? parseFloat(body.packSize) : null;

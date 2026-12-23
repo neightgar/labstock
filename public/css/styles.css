@@ -895,6 +895,26 @@ textarea.form-input { resize: vertical; min-height: 64px; }
   accent-color: var(--accent);
 }
 
+.mode-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 6px 0 2px;
+}
+
+.radio-label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.86rem;
+  color: var(--text-soft);
+  cursor: pointer;
+}
+
+.radio-label input[type="radio"] {
+  accent-color: var(--accent);
+}
+
 .checkbox-label-strong {
   font-size: 0.9rem;
   font-weight: 600;

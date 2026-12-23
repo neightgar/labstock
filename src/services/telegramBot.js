@@ -4,7 +4,7 @@ const { sendTelegramMessage } = require("./telegram");
 const { getSetting, setSetting } = require("./settings");
 const { bt } = require("./botI18n");
 const reagentSvc = require("./reagentService");
-const { parseChange, applyChange } = require("../utils/unitConverter");
+const { parseChange, applyChange, normalizeUnit } = require("../utils/unitConverter");
 const { logAudit } = require("../middleware/audit");
 const { itemLink, pageLink } = require("../utils/appUrl");
 const registration = require("./registration");
@@ -559,11 +559,16 @@ function searchUrl(query) {
 
 /** Template params for the "current state" prompt. */
 function stateParams(item, lang) {
+  const mode = item.trackingMode === "PACKAGE" ? "PACKAGE" : "CONTENT";
   return {
     name: getName(item, lang),
     type: typeLabel(item.entityType, lang),
     qty:  item.quantity,
     unit: item.unit,
+    mode: bt(lang, `reagents.mode.${mode}`),
+    examples: mode === "PACKAGE"
+      ? bt(lang, "bot.edit.examples.package", { unit: item.unit })
+      : bt(lang, "bot.edit.examples.content"),
   };
 }
 
@@ -573,7 +578,7 @@ async function searchEditableItems(query, wsFilter, limit = 10) {
     where: { deletedAt: null, ...wsFilter },
     select: {
       id: true, nameRu: true, nameEn: true, casNumber: true, quantity: true, unit: true,
-      workspaceId: true, expiryDate: true, receivedDate: true,
+      trackingMode: true, workspaceId: true, expiryDate: true, receivedDate: true,
       batches: { orderBy: [{ expiryDate: "asc" }, { id: "asc" }] },
     },
     orderBy: { nameRu: "asc" },
@@ -603,12 +608,24 @@ function batchLine(batch, unit, lang) {
   return `${qty} \u2014 ${bt(lang, "bot.edit.until")} ${formatDate(batch.expiryDate)}`;
 }
 
-function buildBatchChange(selected, batch, parsed) {
+function buildBatchChange(selected, batch, parsed, lang = "ru") {
   const oldBatchQty = batch.id == null ? Number(selected.quantity || 0) : Number(batch.quantity || 0);
-  const newBatchQty = applyChange(oldBatchQty, selected.unit, parsed.sign * parsed.value, parsed.unit);
+  const trackingMode = selected.trackingMode === "PACKAGE" ? "PACKAGE" : "CONTENT";
+  let newBatchQty;
+
+  if (trackingMode === "PACKAGE") {
+    if (normalizeUnit(selected.unit) !== normalizeUnit(parsed.unit)) {
+      throw new Error(bt(lang, "bot.edit.packageUnitOnly", { unit: selected.unit }));
+    }
+    newBatchQty = parseFloat((oldBatchQty + parsed.sign * parsed.value).toFixed(6));
+    if (newBatchQty < 0) throw new Error(bt(lang, "bot.edit.negative"));
+  } else {
+    newBatchQty = applyChange(oldBatchQty, selected.unit, parsed.sign * parsed.value, parsed.unit);
+  }
+
   const oldTotal = Number(selected.quantity || 0);
   const newTotal = parseFloat((oldTotal - oldBatchQty + newBatchQty).toFixed(6));
-  if (newTotal < 0) throw new Error("Количество не может быть отрицательным");
+  if (newTotal < 0) throw new Error(bt(lang, "bot.edit.negative"));
   return { batch, parsed, oldBatchQty, newBatchQty, oldTotal, newTotal };
 }
 
@@ -717,7 +734,7 @@ async function handleEditStep(chatId, text, user, lang) {
     }
 
     try {
-      sess.change = buildBatchChange(sess.selected, batches[0], parsed);
+      sess.change = buildBatchChange(sess.selected, batches[0], parsed, lang);
       sess.step   = "confirm";
       const ch = sess.change;
       await sendTelegramMessage(chatId, bt(lang, "bot.edit.confirmBatch", {
@@ -744,7 +761,7 @@ async function handleEditStep(chatId, text, user, lang) {
       return true;
     }
     try {
-      sess.change = buildBatchChange(sess.selected, batches[n - 1], sess.pendingChange);
+      sess.change = buildBatchChange(sess.selected, batches[n - 1], sess.pendingChange, lang);
       sess.step = "confirm";
       const ch = sess.change;
       await sendTelegramMessage(chatId, bt(lang, "bot.edit.confirmBatch", {
@@ -2238,4 +2255,5 @@ module.exports = {
   linkAccountByCode,
   unlinkAccount,
   syncTelegramCommands,
+  buildBatchChange,
 };

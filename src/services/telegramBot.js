@@ -1055,7 +1055,7 @@ function memberWorkspaceIds(user) {
     .filter((id) => Number.isInteger(id) && id > 0))];
 }
 
-/** Cell culture workspace: selected automatically from membership (admins may use location workspace). */
+/** Regular-user cell culture workspace: automatically selected from membership. */
 async function resolveCellCultureWorkspace(user, preferredId = null) {
   const memberIds = memberWorkspaceIds(user);
   const preferred = Number(preferredId);
@@ -1071,12 +1071,32 @@ async function resolveCellCultureWorkspace(user, preferredId = null) {
   return null;
 }
 
-async function finishCellCultureAuto(chatId, user, lang, state) {
+async function finishCellCultureWithWorkspace(chatId, user, lang, state) {
+  if (user.role === "admin") {
+    const workspaces = await getWorkspaces(user);
+    if (workspaces.length === 0) {
+      clearMenuState(chatId);
+      await sendTelegramMessage(chatId, bt(lang, "bot.menu.noWorkspace"), {
+        reply_markup: mainKeyboard(lang, true),
+      });
+      return;
+    }
+    if (workspaces.length === 1) {
+      state.data.workspaceId = workspaces[0].id;
+      await finishCellCultureAdd(chatId, user, lang, state);
+      return;
+    }
+    state.workspaces = workspaces;
+    state.step = "add_ws";
+    await sendTelegramMessage(chatId, workspacesLine(workspaces, lang));
+    return;
+  }
+
   const workspaceId = await resolveCellCultureWorkspace(user, state.data.locationWorkspaceId);
   if (!workspaceId) {
     clearMenuState(chatId);
     await sendTelegramMessage(chatId, bt(lang, "bot.menu.noWorkspace"), {
-      reply_markup: mainKeyboard(lang, user.role === "admin"),
+      reply_markup: mainKeyboard(lang, false),
     });
     return;
   }
@@ -1549,7 +1569,8 @@ async function handleMenuStep(chatId, text, user, lang) {
       return true;
     }
     state.data.workspaceId = workspaces[index - 1].id;
-    await finishAdd(chatId, user, lang, state);
+    if (state.data.kind === "cellCulture") await finishCellCultureAdd(chatId, user, lang, state);
+    else await finishAdd(chatId, user, lang, state);
     return true;
   }
 
@@ -1625,7 +1646,7 @@ async function handleMenuStep(chatId, text, user, lang) {
     if (locations.length === 1) {
       state.data.locationId = locations[0].id;
       state.data.locationWorkspaceId = locations[0].workspaceId ?? null;
-      await finishCellCultureAuto(chatId, user, lang, state);
+      await finishCellCultureWithWorkspace(chatId, user, lang, state);
       return true;
     }
     state.locations = locations;
@@ -1644,7 +1665,7 @@ async function handleMenuStep(chatId, text, user, lang) {
     const location = locations[index - 1];
     state.data.locationId = location.id;
     state.data.locationWorkspaceId = location.workspaceId ?? null;
-    await finishCellCultureAuto(chatId, user, lang, state);
+    await finishCellCultureWithWorkspace(chatId, user, lang, state);
     return true;
   }
 

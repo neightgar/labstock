@@ -479,7 +479,7 @@
   "protocols.stock.notFound":    "Entry deleted",
   "protocols.stock.unavailable": "Unavailable",
 
-  "bot.start.welcome":     "Hi, {name}! 👋\n\nUse the buttons below or /menu:\n🔍 Search — by name, CAS, supplier\n➕ Add — a new reagent or cell culture\n✏️ Edit — change the quantity\n📦 Orders — active orders and a new one\n📊 Summary — inventory state\n👥 Users — employees (administrator only)\n\n/link <code> — link an account\n/unlink — unlink Telegram\n/help — help",
+  "bot.start.welcome":     "Hi, {name}! 👋\n\nUse the buttons below or /menu:\n🔍 Search — reagents and cell culture bank\n➕ Add — a new reagent or cell culture\n✏️ Edit — change the quantity\n📦 Orders — active orders and a new one\n📊 Summary — inventory state\n👥 Users — employees (administrator only)\n\n/link <code> — link an account\n/unlink — unlink Telegram\n/help — help",
   "bot.start.askCode":     "Hi! 👋\n\nTo get started with LabStock:\n• Your account was created by an administrator — send /join, enter your username and password: the bot will link Telegram to the account.\n• You do not have an account yet — send /join, choose a username, enter your name and work e-mail, confirm it with a code and pick a workspace.\n\nYou can also link an account with a code from your profile: /profile → “Telegram Notifications” → /link CODE (valid for 15 minutes).",
   "bot.start.askCodeNoReg": "Hi! 👋\n\nSelf-registration is currently disabled. If an account was created by an administrator, send /join, enter your username and password: the bot will link Telegram to the account.\n\nYou can also link an account with a code from your profile: /profile → “Telegram Notifications” → /link CODE (valid for 15 minutes).",
   "bot.link.success":      "✅ Telegram linked to account {name}.",
@@ -505,6 +505,8 @@
   "bot.search.title":       "🔍 Results for: «{query}»",
   "bot.search.empty":       "Nothing found",
   "bot.search.reagents":    "Reagents:",
+  "bot.search.cellCultures": "Cell culture bank:",
+  "bot.search.cellCultureLine": "— {culture}: {cell}, passage {passage}, frozen {frozenAt} ({ws})",
   "bot.search.protocols":   "Protocols:",
   "bot.search.multipleDates": "different expiry dates: {dates}",
 
@@ -530,7 +532,7 @@
   "bot.find.equipment": "Equipment:",
   "bot.find.orders": "Active orders:",
 
-  "bot.help.text": "Bot menu — buttons below or /menu:\n🔍 Search — by name, CAS, supplier, catalog no.\n➕ Add — a new reagent or cell culture\n✏️ Edit — change the quantity (choose a batch when expiry dates differ)\n📦 Orders — active orders and creating a new one\n📊 Summary — inventory state\n📉 /low — what's below minimum\n⏳ /expiring — expiring in 30 days\n/find <query> — by supplier, catalog no. or invoice\n👥 Users — employees (administrator only)\n/link <code> — link an account\n/unlink — unlink Telegram\n/join — registration or linking an existing account\n/cancel — cancel the current action\n/help — this help",
+  "bot.help.text": "Bot menu — buttons below or /menu:\n🔍 Search — reagents and cell culture bank\n➕ Add — a new reagent or cell culture\n✏️ Edit — change the quantity (choose a batch when expiry dates differ)\n📦 Orders — active orders and creating a new one\n📊 Summary — inventory state\n📉 /low — what's below minimum\n⏳ /expiring — expiring in 30 days\n/find <query> — by supplier, catalog no. or invoice\n👥 Users — employees (administrator only)\n/link <code> — link an account\n/unlink — unlink Telegram\n/join — registration or linking an existing account\n/cancel — cancel the current action\n/help — this help",
 
   "bot.unknown": "Unknown command. /help — list of commands.",
 
@@ -615,7 +617,7 @@
   "bot.menu.hidden": "Menu hidden. Open it again with /menu.",
   "bot.menu.join": "🚪 Registration",
   "bot.menu.search": "🔍 Search",
-  "bot.menu.searchPrompt": "Send a search query (name, CAS, supplier, catalog no.):",
+  "bot.menu.searchPrompt": "Send a search query (reagents: name, CAS, supplier, catalog no.; cultures: culture, cell, passage):",
   "bot.menu.add": "➕ Add",
   "bot.menu.addPrompt": "What do you want to add?",
   "bot.menu.addReagent": "🧪 Reagent",

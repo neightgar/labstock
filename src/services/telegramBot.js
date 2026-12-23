@@ -97,6 +97,19 @@ function reagentSearchLine(item, lang) {
   return line;
 }
 
+/** Cell culture line for bot search: culture, cell, passage, freeze date + workspace. */
+function cellCultureSearchLine(item, lang) {
+  const ws = item.workspace ? wsName(item.workspace, lang) : `#${item.workspaceId}`;
+  const line = bt(lang, "bot.search.cellCultureLine", {
+    culture: item.culture,
+    cell: item.cell,
+    passage: item.passage,
+    frozenAt: item.frozenAt ? formatDate(item.frozenAt) : "\u2014",
+    ws,
+  });
+  return withLink(line, "cellCulture", item.id);
+}
+
 /** Group an array of items by workspaceId. */
 function groupByWs(items) {
   const map = {};
@@ -1028,13 +1041,47 @@ async function promptAddWorkspace(chatId, user, lang, state) {
   }
   if (workspaces.length === 1) {
     state.data.workspaceId = workspaces[0].id;
-    if (state.data.kind === "cellCulture") await finishCellCultureAdd(chatId, user, lang, state);
-    else await finishAdd(chatId, user, lang, state);
+    await finishAdd(chatId, user, lang, state);
     return;
   }
   state.workspaces = workspaces;
   state.step = "add_ws";
   await sendTelegramMessage(chatId, workspacesLine(workspaces, lang));
+}
+
+function memberWorkspaceIds(user) {
+  return [...new Set((user.workspaceMembers || [])
+    .map((m) => Number(m.workspaceId ?? m.workspace?.id))
+    .filter((id) => Number.isInteger(id) && id > 0))];
+}
+
+/** Cell culture workspace: selected automatically from membership (admins may use location workspace). */
+async function resolveCellCultureWorkspace(user, preferredId = null) {
+  const memberIds = memberWorkspaceIds(user);
+  const preferred = Number(preferredId);
+  if (Number.isInteger(preferred) && preferred > 0 &&
+      (user.role === "admin" || memberIds.includes(preferred))) {
+    return preferred;
+  }
+  if (memberIds.length > 0) return memberIds[0];
+  if (user.role === "admin") {
+    const first = await prisma.workspace.findFirst({ orderBy: { id: "asc" } });
+    return first ? first.id : null;
+  }
+  return null;
+}
+
+async function finishCellCultureAuto(chatId, user, lang, state) {
+  const workspaceId = await resolveCellCultureWorkspace(user, state.data.locationWorkspaceId);
+  if (!workspaceId) {
+    clearMenuState(chatId);
+    await sendTelegramMessage(chatId, bt(lang, "bot.menu.noWorkspace"), {
+      reply_markup: mainKeyboard(lang, user.role === "admin"),
+    });
+    return;
+  }
+  state.data.workspaceId = workspaceId;
+  await finishCellCultureAdd(chatId, user, lang, state);
 }
 
 async function startAdd(chatId, lang, kind = "reagent") {
@@ -1502,8 +1549,7 @@ async function handleMenuStep(chatId, text, user, lang) {
       return true;
     }
     state.data.workspaceId = workspaces[index - 1].id;
-    if (state.data.kind === "cellCulture") await finishCellCultureAdd(chatId, user, lang, state);
-    else await finishAdd(chatId, user, lang, state);
+    await finishAdd(chatId, user, lang, state);
     return true;
   }
 
@@ -1578,7 +1624,8 @@ async function handleMenuStep(chatId, text, user, lang) {
     }
     if (locations.length === 1) {
       state.data.locationId = locations[0].id;
-      await promptAddWorkspace(chatId, user, lang, state);
+      state.data.locationWorkspaceId = locations[0].workspaceId ?? null;
+      await finishCellCultureAuto(chatId, user, lang, state);
       return true;
     }
     state.locations = locations;
@@ -1594,8 +1641,10 @@ async function handleMenuStep(chatId, text, user, lang) {
       await sendTelegramMessage(chatId, bt(lang, "bot.menu.cellBadLocation"));
       return true;
     }
-    state.data.locationId = locations[index - 1].id;
-    await promptAddWorkspace(chatId, user, lang, state);
+    const location = locations[index - 1];
+    state.data.locationId = location.id;
+    state.data.locationWorkspaceId = location.workspaceId ?? null;
+    await finishCellCultureAuto(chatId, user, lang, state);
     return true;
   }
 
@@ -1880,7 +1929,7 @@ async function handleSearch(chatId, query, user, lang) {
   const workspaces = await getWorkspaces(user);
   const where      = wsBotWhere(workspaces, isAdmin);
 
-  const [reagentRows, protocolRows] = await Promise.all([
+  const [reagentRows, cellCultureRows, protocolRows] = await Promise.all([
     prisma.reagent.findMany({
       where: { deletedAt: null, ...where },
       select: {
@@ -1891,6 +1940,15 @@ async function handleSearch(chatId, query, user, lang) {
       },
       orderBy: { nameRu: "asc" },
       take: 500,
+    }),
+    prisma.cellCulture.findMany({
+      where: { deletedAt: null, ...where },
+      select: {
+        id: true, culture: true, cell: true, passage: true, frozenAt: true, workspaceId: true,
+        workspace: { select: { id: true, nameRu: true, nameEn: true } },
+      },
+      orderBy: { frozenAt: "desc" },
+      take: 300,
     }),
     prisma.protocol.findMany({
       where: { deletedAt: null, ...where },
@@ -1904,12 +1962,15 @@ async function handleSearch(chatId, query, user, lang) {
     reagents: reagentRows
       .filter((r) => matchesQuery([r.nameRu, r.nameEn, r.casNumber, r.formula, r.notes], q))
       .slice(0, 8),
+    cellCultures: cellCultureRows
+      .filter((c) => matchesQuery([c.culture, c.cell, c.passage], q))
+      .slice(0, 8),
     protocols: protocolRows
       .filter((p) => matchesQuery([p.titleRu, p.titleEn, p.category, p.notes], q))
       .slice(0, 8),
   };
 
-  const total = results.reagents.length + results.protocols.length;
+  const total = results.reagents.length + results.cellCultures.length + results.protocols.length;
 
   if (total === 0) {
     await sendTelegramMessage(chatId, bt(lang, "bot.search.title", { query }) + "\n\n" + bt(lang, "bot.search.empty"));
@@ -1920,6 +1981,10 @@ async function handleSearch(chatId, query, user, lang) {
 
   if (results.reagents.length > 0) {
     for (const r of results.reagents) lines.push(reagentSearchLine(r, lang));
+  }
+  if (results.cellCultures.length > 0) {
+    lines.push("\n" + bt(lang, "bot.search.cellCultures"));
+    for (const c of results.cellCultures) lines.push(cellCultureSearchLine(c, lang));
   }
   if (results.protocols.length > 0) {
     lines.push("\n" + bt(lang, "bot.search.protocols"));

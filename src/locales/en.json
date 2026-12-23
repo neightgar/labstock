@@ -209,7 +209,7 @@
   "reagents.batch.empty":       "No batches",
   "reagents.batch.multipleDates": "multiple dates: {count}",
   "reagents.field.unit":        "Accounting unit",
-  "reagents.field.unitPlaceholder": "— Accounting unit —",
+  "reagents.field.unitPlaceholder": "— select —",
   "reagents.field.unitHint":    "For mass/volume mode use г, мг, мл, л; for package mode use фл, банка, уп, шт.",
   "reagents.field.trackingMode": "Accounting mode",
   "reagents.field.trackingModeHint": "Determines what is subtracted when editing: mass/volume or packages.",

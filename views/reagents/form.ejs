@@ -105,7 +105,6 @@
       <label class="field-label"><%= t('reagents.field.totalQuantity') %></label>
       <div class="batch-total-box">
         <strong id="batch-total"><%= item?.quantity ?? 0 %></strong>
-        <span id="batch-total-unit"><%= item?.unit || '' %></span>
       </div>
       <span class="field-hint"><%= t('reagents.batch.totalHint') %></span>
     </div>
@@ -243,7 +242,6 @@
   var rowsEl = document.getElementById('batch-rows');
   var addBtn = document.getElementById('batch-add');
   var totalEl = document.getElementById('batch-total');
-  var totalUnitEl = document.getElementById('batch-total-unit');
   var unitSelect = document.querySelector('select[name="unit"]');
   var packageField = document.getElementById('package-unit-field');
   var modeInputs = document.querySelectorAll('input[name="trackingMode"]');
@@ -287,7 +285,6 @@
       if (Number.isFinite(value) && value > 0) sum += value;
     });
     if (totalEl) totalEl.textContent = String(parseFloat(sum.toFixed(6)));
-    if (totalUnitEl) totalUnitEl.textContent = unitSelect ? unitSelect.value : '';
   }
 
   function bindRemove(row) {

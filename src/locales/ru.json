@@ -209,7 +209,7 @@
   "reagents.batch.empty":       "Партии не указаны",
   "reagents.batch.multipleDates": "разные сроки: {count}",
   "reagents.field.unit":        "Ед. учёта",
-  "reagents.field.unitPlaceholder": "— Ед. учёта —",
+  "reagents.field.unitPlaceholder": "— выберите —",
   "reagents.field.unitHint":    "В режиме «по массе/объёму» — г, мг, мл, л; в режиме «по упаковкам» — фл, банка, уп, шт.",
   "reagents.field.trackingMode": "Режим учёта",
   "reagents.field.trackingModeHint": "Определяет, что списывается при редактировании: масса/объём или упаковки.",

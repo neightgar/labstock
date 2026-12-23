@@ -52,16 +52,15 @@ async function renderLocationForm(req, res, { item = null, error = null, status 
 // ── GET /references — clickable section cards ─────────────
 router.get("/", async (_req, res, next) => {
   try {
-    const [locations, manufacturers, suppliers, itemTypes, units] = await Promise.all([
+    const [locations, manufacturers, suppliers, units] = await Promise.all([
       prisma.location.count(),
       prisma.manufacturer.count(),
       prisma.supplier.count(),
-      prisma.itemType.count(),
       prisma.unit.count(),
     ]);
 
     res.render("references/index", {
-      counts: { locations, manufacturers, suppliers, itemTypes, units },
+      counts: { locations, manufacturers, suppliers, units },
     });
   } catch (err) { next(err); }
 });
@@ -90,14 +89,6 @@ router.get("/suppliers", async (_req, res, next) => {
   try {
     const items = await prisma.supplier.findMany({ orderBy: { name: "asc" } });
     res.render("references/entity", { entityType: "supplier", items });
-  } catch (err) { next(err); }
-});
-
-// ── GET /references/item-types ────────────────────────────
-router.get("/item-types", async (_req, res, next) => {
-  try {
-    const items = await prisma.itemType.findMany({ orderBy: { nameRu: "asc" } });
-    res.render("references/entity", { entityType: "itemtype", items });
   } catch (err) { next(err); }
 });
 
@@ -262,12 +253,7 @@ router.delete("/api/manufacturers/:id", async (req, res) => {
 });
 
 async function countManufacturerUsage(id) {
-  const [r, c, e] = await Promise.all([
-    prisma.reagent.count({ where: { manufacturerId: id, deletedAt: null } }),
-    prisma.consumable.count({ where: { manufacturerId: id, deletedAt: null } }),
-    prisma.equipment.count({ where: { manufacturerId: id, deletedAt: null } }),
-  ]);
-  return r + c + e;
+  return prisma.reagent.count({ where: { manufacturerId: id, deletedAt: null } });
 }
 
 // ════════════════════════════════════════════════════════
@@ -311,54 +297,8 @@ router.delete("/api/suppliers/:id", async (req, res) => {
 });
 
 async function countSupplierUsage(id) {
-  const [r, c, e] = await Promise.all([
-    prisma.reagent.count({ where: { supplierId: id, deletedAt: null } }),
-    prisma.consumable.count({ where: { supplierId: id, deletedAt: null } }),
-    prisma.equipment.count({ where: { supplierId: id, deletedAt: null } }),
-  ]);
-  return r + c + e;
+  return prisma.reagent.count({ where: { supplierId: id, deletedAt: null } });
 }
-
-// ════════════════════════════════════════════════════════
-// Item Types
-// ════════════════════════════════════════════════════════
-
-router.post("/api/item-types", async (req, res) => {
-  const { nameRu, nameEn, category } = req.body || {};
-  if (!nameRu || !nameEn || !category) {
-    return res.status(400).json({ error: "nameRu, nameEn, category required" });
-  }
-
-  const itemType = await prisma.itemType.create({ data: { nameRu, nameEn, category } });
-  await logAudit(req.user.id, "item_type", itemType.id, "CREATE", { nameRu, nameEn, category });
-  res.json(itemType);
-});
-
-router.put("/api/item-types/:id", async (req, res) => {
-  const id = parseInt(req.params.id);
-  const { nameRu, nameEn, category } = req.body || {};
-  if (!nameRu || !nameEn || !category) {
-    return res.status(400).json({ error: "nameRu, nameEn, category required" });
-  }
-
-  const itemType = await prisma.itemType.update({ where: { id }, data: { nameRu, nameEn, category } });
-  await logAudit(req.user.id, "item_type", id, "UPDATE", { nameRu, nameEn, category });
-  res.json(itemType);
-});
-
-router.delete("/api/item-types/:id", async (req, res) => {
-  const id = parseInt(req.params.id);
-
-  const inUse = await prisma.consumable.count({ where: { typeId: id, deletedAt: null } });
-  if (inUse > 0) {
-    return res.status(409).json({ error: res.locals.t("references.inUse") });
-  }
-
-  const existing = await prisma.itemType.findUnique({ where: { id } });
-  await prisma.itemType.delete({ where: { id } });
-  await logAudit(req.user.id, "item_type", id, "DELETE", existing ? { nameRu: existing.nameRu } : null);
-  res.json({ ok: true });
-});
 
 // ════════════════════════════════════════════════════════
 // Units

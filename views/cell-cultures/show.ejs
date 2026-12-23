@@ -1,0 +1,83 @@
+<%
+  pageTitle = item.culture;
+  active = 'cell-cultures';
+  const editable = canEditWorkspace(item.workspaceId);
+  function fmtDate(dt) {
+    if (!dt) return '—';
+    return new Date(dt).toLocaleDateString(currentLang === 'ru' ? 'ru-RU' : 'en-GB');
+  }
+  const locationLabel = item.location
+    ? (currentLang === 'en' ? (item.location.nameEn || item.location.nameRu) : item.location.nameRu)
+      + (item.location.code ? ` (${item.location.code})` : '')
+    : '—';
+%>
+<%- include('../layouts/top', { pageTitle, active }) %>
+
+<nav class="breadcrumb">
+  <a href="/"><%= t('breadcrumb.home') %></a>
+  <span class="breadcrumb-sep">›</span>
+  <a href="/cell-cultures"><%= t('nav.cellCultures') %></a>
+  <span class="breadcrumb-sep">›</span>
+  <span><%= item.culture %></span>
+</nav>
+
+<div class="detail-card">
+  <div class="detail-header">
+    <div>
+      <div class="detail-title"><%= item.culture %></div>
+      <div class="detail-subtitle"><%= t('cellCultures.field.cell') %>: <%= item.cell %></div>
+    </div>
+    <div class="detail-actions">
+      <% if (!editable) { %>
+        <span class="status-badge status-decommissioned"><%= t('admin.workspace.readOnly') %></span>
+      <% } else { %>
+        <a href="/cell-cultures/<%= item.id %>/edit" class="btn btn-ghost btn-sm"><%= t('btn.edit') %></a>
+        <form method="post" action="/cell-cultures/<%= item.id %>/delete"
+              onsubmit="return confirm('<%= t('confirm.delete') %>')" style="display:inline">
+          <button type="submit" class="btn btn-danger btn-sm"><%= t('btn.delete') %></button>
+        </form>
+      <% } %>
+    </div>
+  </div>
+
+  <div class="detail-grid">
+    <div class="detail-field">
+      <span class="detail-label"><%= t('cellCultures.field.location') %></span>
+      <span class="detail-value"><%= locationLabel %></span>
+    </div>
+    <div class="detail-field">
+      <span class="detail-label"><%= t('cellCultures.field.cell') %></span>
+      <span class="detail-value mono"><%= item.cell %></span>
+    </div>
+    <div class="detail-field">
+      <span class="detail-label"><%= t('cellCultures.field.culture') %></span>
+      <span class="detail-value"><%= item.culture %></span>
+    </div>
+    <div class="detail-field">
+      <span class="detail-label"><%= t('cellCultures.field.passage') %></span>
+      <span class="detail-value mono"><%= item.passage %></span>
+    </div>
+    <div class="detail-field">
+      <span class="detail-label"><%= t('cellCultures.field.frozenAt') %></span>
+      <span class="detail-value"><%= fmtDate(item.frozenAt) %></span>
+    </div>
+    <div class="detail-field">
+      <span class="detail-label"><%= t('cellCultures.field.suppliedAt') %></span>
+      <span class="detail-value"><%= fmtDate(item.suppliedAt) %></span>
+    </div>
+    <div class="detail-field">
+      <span class="detail-label"><%= t('cellCultures.field.sampleCount') %></span>
+      <span class="detail-value"><%= item.sampleCount ?? '—' %></span>
+    </div>
+    <div class="detail-field">
+      <span class="detail-label"><%= t('field.createdBy') %></span>
+      <span class="detail-value"><%= item.creator?.displayName || '—' %></span>
+    </div>
+  </div>
+</div>
+
+<div style="margin-top:12px">
+  <a href="/cell-cultures" class="btn btn-ghost btn-sm">← <%= t('btn.back') %></a>
+</div>
+
+<%- include('../layouts/bottom') %>

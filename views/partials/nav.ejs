@@ -26,14 +26,9 @@
       <span><%= t('nav.reagents') %></span>
     </a>
 
-    <a href="/consumables" class="nav-item <%= active === 'consumables' ? 'is-active' : '' %>">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a4 4 0 0 1 4 4v1H8V6a4 4 0 0 1 4-4z"/><path d="M8 7v13a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2V7"/><line x1="10" y1="12" x2="14" y2="12"/></svg>
-      <span><%= t('nav.consumables') %></span>
-    </a>
-
-    <a href="/equipment" class="nav-item <%= active === 'equipment' ? 'is-active' : '' %>">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-      <span><%= t('nav.equipment') %></span>
+    <a href="/cell-cultures" class="nav-item <%= active === 'cell-cultures' ? 'is-active' : '' %>">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="8" r="3"/><circle cx="17" cy="8" r="3"/><circle cx="12" cy="17" r="3"/><path d="M9.5 9.5l1.7 4.5M14.5 9.5L12.8 14M9.5 7h5"/></svg>
+      <span><%= t('nav.cellCultures') %></span>
     </a>
 
     <div class="nav-divider"></div>
@@ -72,9 +67,6 @@
         </a>
         <a href="/references/suppliers" class="nav-subitem <%= _refSection === 'suppliers' ? 'is-active' : '' %>">
           <%= t('references.suppliers') %>
-        </a>
-        <a href="/references/item-types" class="nav-subitem <%= _refSection === 'item-types' ? 'is-active' : '' %>">
-          <%= t('references.itemTypes') %>
         </a>
         <a href="/references/units" class="nav-subitem <%= _refSection === 'units' ? 'is-active' : '' %>">
           <%= t('references.units') %>

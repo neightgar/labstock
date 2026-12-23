@@ -8,8 +8,7 @@ function appUrl() {
 
 const ENTITY_PATHS = {
   reagent:    "reagents",
-  consumable: "consumables",
-  equipment:  "equipment",
+  cellCulture: "cell-cultures",
   protocol:   "protocols",
 };
 

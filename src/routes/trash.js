@@ -4,17 +4,13 @@ const fs      = require("fs");
 
 const prisma        = require("../utils/prisma");
 const reagentSvc    = require("../services/reagentService");
-const consumableSvc = require("../services/consumableService");
-const equipmentSvc  = require("../services/equipmentService");
 const { logAudit }  = require("../middleware/audit");
 const { uploadDir } = require("../utils/upload");
 
 const router = createRouter();
 
 const SERVICES = {
-  reagent:    reagentSvc,
-  consumable: consumableSvc,
-  equipment:  equipmentSvc,
+  reagent: reagentSvc,
 };
 
 function renderNotFound(res) {
@@ -25,12 +21,8 @@ function renderNotFound(res) {
 
 router.get("/", async (req, res, next) => {
   try {
-    const [reagents, consumables, equipment] = await Promise.all([
-      reagentSvc.findDeleted(req.user),
-      consumableSvc.findDeleted(req.user),
-      equipmentSvc.findDeleted(req.user),
-    ]);
-    res.render("trash", { reagents, consumables, equipment });
+    const reagents = await reagentSvc.findDeleted(req.user);
+    res.render("trash", { reagents });
   } catch (err) { next(err); }
 });
 

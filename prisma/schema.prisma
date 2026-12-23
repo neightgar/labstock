@@ -28,9 +28,8 @@ model Location {
   isActive    Boolean  @default(true) @map("is_active")
   sortOrder   Int      @default(0) @map("sort_order")
 
-  reagents    Reagent[]
-  consumables Consumable[]
-  equipment   Equipment[]
+  reagents     Reagent[]
+  cellCultures CellCulture[]
 
   @@index([parentId])
   @@index([workspaceId])
@@ -41,9 +40,7 @@ model Manufacturer {
   id   Int    @id @default(autoincrement())
   name String @unique
 
-  reagents    Reagent[]
-  consumables Consumable[]
-  equipment   Equipment[]
+  reagents Reagent[]
 
   @@map("manufacturers")
 }
@@ -52,22 +49,9 @@ model Supplier {
   id   Int    @id @default(autoincrement())
   name String @unique
 
-  reagents    Reagent[]
-  consumables Consumable[]
-  equipment   Equipment[]
+  reagents Reagent[]
 
   @@map("suppliers")
-}
-
-model ItemType {
-  id       Int    @id @default(autoincrement())
-  nameRu   String @map("name_ru")
-  nameEn   String @map("name_en")
-  category String // "consumable" | "glassware"
-
-  consumables Consumable[]
-
-  @@map("item_types")
 }
 
 // Единицы измерения: code — краткое обозначение, которое хранится в unit/packUnit
@@ -113,76 +97,50 @@ model Reagent {
   createdAt      DateTime      @default(now()) @map("created_at")
   updatedAt      DateTime      @updatedAt @map("updated_at")
 
+  batches ReagentBatch[]
+
   @@map("reagents")
 }
 
-model Consumable {
-  id             Int           @id @default(autoincrement())
-  nameRu         String        @map("name_ru")
-  nameEn         String        @map("name_en")
-  typeId         Int?          @map("type_id")
-  type           ItemType?     @relation(fields: [typeId], references: [id])
-  manufacturerId        Int?          @map("manufacturer_id")
-  manufacturer          Manufacturer? @relation(fields: [manufacturerId], references: [id])
-  catalogNumber         String?       @map("catalog_number")
-  supplierId            Int?          @map("supplier_id")
-  supplier              Supplier?     @relation(fields: [supplierId], references: [id])
-  supplierCatalogNumber String?       @map("supplier_catalog_number")
-  quantity              Int
-  unit                  String
-  packSize              Float?        @map("pack_size")
-  packUnit              String?       @map("pack_unit")
-  minQuantity           Int?          @map("min_quantity")
-  locationId     Int?          @map("location_id")
-  location       Location?     @relation(fields: [locationId], references: [id])
-  size           String?
-  sterile        Boolean       @default(false)
-  material       String?
-  volume         Float?
-  lotNumber      String?       @map("lot_number")
-  expiryDate     DateTime?     @map("expiry_date")
-  notes          String?
-  deletedAt      DateTime?     @map("deleted_at")
-  createdBy      Int           @map("created_by")
-  creator        User          @relation(fields: [createdBy], references: [id])
-  workspaceId    Int           @map("workspace_id")
-  workspace      Workspace     @relation(fields: [workspaceId], references: [id])
-  createdAt      DateTime      @default(now()) @map("created_at")
-  updatedAt      DateTime      @updatedAt @map("updated_at")
+// Партии реактива с разными сроками годности; quantity/expiryDate/receivedDate
+// на Reagent — суммарные/ближайшие значения, пересчитываемые сервисом.
+model ReagentBatch {
+  id           Int       @id @default(autoincrement())
+  reagentId    Int       @map("reagent_id")
+  reagent      Reagent   @relation(fields: [reagentId], references: [id], onDelete: Cascade)
+  quantity     Float
+  expiryDate   DateTime? @map("expiry_date")
+  receivedDate DateTime? @map("received_date")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
 
-  @@map("consumables")
+  @@index([reagentId])
+  @@map("reagent_batches")
 }
 
-model Equipment {
-  id             Int             @id @default(autoincrement())
-  nameRu         String          @map("name_ru")
-  nameEn         String          @map("name_en")
-  model          String?
-  manufacturerId        Int?            @map("manufacturer_id")
-  manufacturer          Manufacturer?   @relation(fields: [manufacturerId], references: [id])
-  supplierId            Int?            @map("supplier_id")
-  supplier              Supplier?       @relation(fields: [supplierId], references: [id])
-  supplierCatalogNumber String?         @map("supplier_catalog_number")
-  serialNumber          String?         @map("serial_number")
-  locationId     Int?            @map("location_id")
-  location       Location?       @relation(fields: [locationId], references: [id])
-  status         EquipmentStatus @default(WORKING)
-  notes          String?
-  deletedAt      DateTime?       @map("deleted_at")
-  createdBy      Int             @map("created_by")
-  creator        User            @relation(fields: [createdBy], references: [id])
-  workspaceId    Int             @map("workspace_id")
-  workspace      Workspace       @relation(fields: [workspaceId], references: [id])
-  createdAt      DateTime        @default(now()) @map("created_at")
-  updatedAt      DateTime        @updatedAt @map("updated_at")
+// ─── Банк клеточных культур ────────────────────────────────────────────────
 
-  @@map("equipment")
-}
+model CellCulture {
+  id          Int       @id @default(autoincrement())
+  locationId  Int       @map("location_id")
+  location    Location  @relation(fields: [locationId], references: [id])
+  cell        String
+  culture     String
+  suppliedAt  DateTime? @map("supplied_at")
+  frozenAt    DateTime  @map("frozen_at")
+  passage     String
+  sampleCount Int?      @map("sample_count")
+  deletedAt   DateTime? @map("deleted_at")
+  createdBy   Int       @map("created_by")
+  creator     User      @relation(fields: [createdBy], references: [id])
+  workspaceId Int       @map("workspace_id")
+  workspace   Workspace @relation(fields: [workspaceId], references: [id])
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
 
-enum EquipmentStatus {
-  WORKING
-  REPAIR
-  DECOMMISSIONED
+  @@index([locationId])
+  @@index([workspaceId])
+  @@map("cell_cultures")
 }
 
 // ─── Заказы ────────────────────────────────────────────────────────────────
@@ -297,8 +255,7 @@ model User {
   createdAt      DateTime @default(now()) @map("created_at")
 
   reagents         Reagent[]
-  consumables      Consumable[]
-  equipment        Equipment[]
+  cellCultures     CellCulture[]
   orderItems       OrderItem[]
   protocolsCreated Protocol[]        @relation("ProtocolCreator")
   protocolsUpdated Protocol[]        @relation("ProtocolUpdater")
@@ -350,13 +307,12 @@ model Workspace {
   nameEn    String   @map("name_en")
   createdAt DateTime @default(now()) @map("created_at")
 
-  members     WorkspaceMember[]
-  reagents    Reagent[]
-  consumables Consumable[]
-  equipment   Equipment[]
-  protocols   Protocol[]
-  orderItems  OrderItem[]
-  locations   Location[]
+  members      WorkspaceMember[]
+  reagents     Reagent[]
+  cellCultures CellCulture[]
+  protocols    Protocol[]
+  orderItems   OrderItem[]
+  locations    Location[]
 
   @@map("workspaces")
 }

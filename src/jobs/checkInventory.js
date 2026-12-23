@@ -120,25 +120,15 @@ async function checkInventory() {
     const allWorkspaces = await prisma.workspace.findMany({ orderBy: { id: "asc" } });
     const wmap = Object.fromEntries(allWorkspaces.map((w) => [w.id, w]));
 
-    // Items that can be low or expiring (across workspaces)
-    const [reagents, consumables] = await Promise.all([
-      prisma.reagent.findMany({
-        where: { deletedAt: null },
-        select: {
-          id: true, nameRu: true, nameEn: true,
-          quantity: true, minQuantity: true, unit: true,
-          expiryDate: true, workspaceId: true,
-        },
-      }),
-      prisma.consumable.findMany({
-        where: { deletedAt: null },
-        select: {
-          id: true, nameRu: true, nameEn: true,
-          quantity: true, minQuantity: true, unit: true,
-          expiryDate: true, workspaceId: true,
-        },
-      }),
-    ]);
+    // Reagents that can be low or expiring (across workspaces)
+    const reagents = await prisma.reagent.findMany({
+      where: { deletedAt: null },
+      select: {
+        id: true, nameRu: true, nameEn: true,
+        quantity: true, minQuantity: true, unit: true,
+        expiryDate: true, workspaceId: true,
+      },
+    });
 
     // Linked users who explicitly opted in, with their notification preferences
     const users = await prisma.user.findMany({
@@ -167,25 +157,16 @@ async function checkInventory() {
 
       const inScope = (item) => visibleWsIds === null || visibleWsIds.has(item.workspaceId);
 
-      const scopedReagents    = reagents.filter(inScope);
-      const scopedConsumables = consumables.filter(inScope);
+      const scopedReagents = reagents.filter(inScope);
 
       const lowReagents = user.notifyLowStock
         ? scopedReagents.filter((r) => r.minQuantity != null && r.quantity <= r.minQuantity)
         : [];
-      const lowConsumables = user.notifyLowStock
-        ? scopedConsumables.filter((c) => c.minQuantity != null && c.quantity <= c.minQuantity)
-        : [];
       const expiringReagents = user.notifyExpiring
         ? scopedReagents.filter((r) => r.expiryDate && new Date(r.expiryDate) <= expiryLimit)
         : [];
-      const expiringConsumables = user.notifyExpiring
-        ? scopedConsumables.filter((c) => c.expiryDate && new Date(c.expiryDate) <= expiryLimit)
-        : [];
 
-      const hasAlerts =
-        lowReagents.length > 0 || lowConsumables.length > 0 ||
-        expiringReagents.length > 0 || expiringConsumables.length > 0;
+      const hasAlerts = lowReagents.length > 0 || expiringReagents.length > 0;
 
       if (!hasAlerts) continue;
 
@@ -203,14 +184,8 @@ async function checkInventory() {
         linkSuffix(itemLink(type, item.id));
 
       if (multiWs) {
-        const allLow = [
-          ...lowReagents.map((r) => ({ ...r, _type: "reagent" })),
-          ...lowConsumables.map((c) => ({ ...c, _type: "consumable" })),
-        ];
-        const allExpiring = [
-          ...expiringReagents.map((r) => ({ ...r, _type: "reagent" })),
-          ...expiringConsumables.map((c) => ({ ...c, _type: "consumable" })),
-        ];
+        const allLow = lowReagents.map((r) => ({ ...r, _type: "reagent" }));
+        const allExpiring = expiringReagents.map((r) => ({ ...r, _type: "reagent" }));
 
         const alertWsIds = new Set([
           ...allLow.map((i) => i.workspaceId),
@@ -235,15 +210,13 @@ async function checkInventory() {
           }
         }
       } else {
-        if (lowReagents.length > 0 || lowConsumables.length > 0) {
+        if (lowReagents.length > 0) {
           lines.push("\n" + bt(lang, "bot.notify.lowStock"));
           lowReagents.forEach((r) => lines.push(renderLow(r, "reagent")));
-          lowConsumables.forEach((c) => lines.push(renderLow(c, "consumable")));
         }
-        if (expiringReagents.length > 0 || expiringConsumables.length > 0) {
+        if (expiringReagents.length > 0) {
           lines.push("\n" + bt(lang, "bot.notify.expiring"));
           expiringReagents.forEach((r) => lines.push(renderExpiring(r, "reagent")));
-          expiringConsumables.forEach((c) => lines.push(renderExpiring(c, "consumable")));
         }
       }
 

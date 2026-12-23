@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title><%= protocol.titleRu %> — v<%= protocol.version %></title>
+  <title><%= currentLang === 'en' ? (protocol.titleEn || protocol.titleRu) : protocol.titleRu %> — v<%= protocol.version %></title>
   <link rel="stylesheet" href="https://cdn.quilljs.com/1.3.7/quill.snow.css">
   <style>
     *, *::before, *::after { box-sizing: border-box; }
@@ -84,9 +84,10 @@
 <div class="page">
   <!-- Header -->
   <div class="pdf-header">
-    <div class="pdf-title"><%= protocol.titleRu %></div>
-    <% if (protocol.titleEn && protocol.titleEn !== protocol.titleRu) { %>
-      <div class="pdf-subtitle"><%= protocol.titleEn %></div>
+    <div class="pdf-title"><%= currentLang === 'en' ? (protocol.titleEn || protocol.titleRu) : protocol.titleRu %></div>
+    <% const pdfSub = currentLang === 'en' ? protocol.titleRu : protocol.titleEn; %>
+    <% if (pdfSub && pdfSub !== (currentLang === 'en' ? protocol.titleEn : protocol.titleRu)) { %>
+      <div class="pdf-subtitle"><%= pdfSub %></div>
     <% } %>
     <div class="pdf-meta">
       <% if (protocol.category) { %><span class="pdf-badge"><%= protocol.category %></span><% } %>
@@ -125,22 +126,18 @@
       <% items.forEach(function(item) {
         let st = 'red';
         if (item.entity) {
-          if (item.entityType === 'equipment') {
-            st = item.entity.status === 'WORKING' ? 'green' : 'red';
-          } else {
-            const qty = item.entity.quantity;
-            const min = item.entity.minQuantity;
-            if (qty > 0 && (min == null || qty > min)) st = 'green';
-            else if (qty > 0) st = 'yellow';
-          }
+          const qty = item.entity.quantity;
+          const min = item.entity.minQuantity;
+          if (qty > 0 && (min == null || qty > min)) st = 'green';
+          else if (qty > 0) st = 'yellow';
         }
-        const typeLabelMap = { reagent: 'Реактив', consumable: 'Расходник', equipment: 'Оборудование' };
+        const typeLabelMap = { reagent: 'Реактив' };
       %>
       <tr>
         <td style="text-align:center"><span class="dot dot-<%= st %>"></span></td>
         <td>
           <% if (item.entity) { %>
-            <%= item.entity.nameRu %>
+            <%= currentLang === 'en' ? (item.entity.nameEn || item.entity.nameRu) : item.entity.nameRu %>
           <% } else { %>
             <span style="color:#999">ID <%= item.entityId %></span>
           <% } %>
@@ -148,10 +145,8 @@
         <td><%= typeLabelMap[item.entityType] || item.entityType %></td>
         <td><%= item.quantityNeeded ? (item.quantityNeeded + ' ' + (item.unit || '')) : '—' %></td>
         <td>
-          <% if (item.entity && item.entityType !== 'equipment') { %>
+          <% if (item.entity) { %>
             <%= item.entity.quantity %> <%= item.entity.unit || '' %>
-          <% } else if (item.entity) { %>
-            <%= item.entity.status %>
           <% } else { %>—<% } %>
         </td>
         <td><%= item.notes || '—' %></td>

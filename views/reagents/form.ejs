@@ -81,9 +81,12 @@
 
   <div class="field-row">
     <div class="field">
-      <label class="field-label"><%= t('reagents.field.quantity') %> *</label>
-      <input type="number" name="quantity" step="any" required
-        value="<%= item?.quantity ?? '' %>" min="0" placeholder="0">
+      <label class="field-label"><%= t('reagents.field.totalQuantity') %></label>
+      <div class="batch-total-box">
+        <strong id="batch-total"><%= item?.quantity ?? 0 %></strong>
+        <span id="batch-total-unit"><%= item?.unit || '' %></span>
+      </div>
+      <span class="field-hint"><%= t('reagents.batch.totalHint') %></span>
     </div>
     <div class="field">
       <label class="field-label"><%= t('reagents.field.unit') %> *</label>
@@ -99,6 +102,43 @@
         <% } %>
       </select>
       <span class="field-hint"><%= t('reagents.field.unitHint') %></span>
+    </div>
+  </div>
+
+  <div class="field">
+    <div class="batch-section-head">
+      <label class="field-label" style="margin:0"><%= t('reagents.batch.title') %> *</label>
+      <button type="button" class="btn btn-ghost btn-sm" id="batch-add">+ <%= t('reagents.batch.add') %></button>
+    </div>
+    <div class="batch-head">
+      <span><%= t('reagents.batch.quantity') %></span>
+      <span><%= t('reagents.batch.expiryDate') %></span>
+      <span><%= t('reagents.batch.receivedDate') %></span>
+      <span></span>
+    </div>
+    <div id="batch-rows" class="batch-rows">
+      <%
+        var initialBatches = [];
+        if (item && Array.isArray(item.batches) && item.batches.length > 0) {
+          initialBatches = item.batches;
+        } else if (item && item.quantity != null) {
+          initialBatches = [{ quantity: item.quantity, expiryDate: item.expiryDate, receivedDate: item.receivedDate }];
+        } else {
+          initialBatches = [{ quantity: '', expiryDate: null, receivedDate: null }];
+        }
+      %>
+      <% initialBatches.forEach(function(batch) { %>
+        <div class="batch-row" data-batch-row>
+          <input type="number" name="batchQuantity" class="form-input" step="any" min="0"
+                 value="<%= batch.quantity ?? '' %>" placeholder="0" aria-label="<%= t('reagents.batch.quantity') %>">
+          <input type="date" name="batchExpiryDate" class="form-input"
+                 value="<%= fmtDateInput(batch.expiryDate) %>" aria-label="<%= t('reagents.batch.expiryDate') %>">
+          <input type="date" name="batchReceivedDate" class="form-input"
+                 value="<%= fmtDateInput(batch.receivedDate) %>" aria-label="<%= t('reagents.batch.receivedDate') %>">
+          <button type="button" class="btn btn-ghost btn-sm batch-remove" data-remove-batch
+                  title="<%= t('reagents.batch.remove') %>">✕</button>
+        </div>
+      <% }); %>
     </div>
   </div>
 
@@ -144,17 +184,6 @@
     </div>
   </div>
 
-  <div class="field-row">
-    <div class="field">
-      <label class="field-label"><%= t('reagents.field.expiryDate') %></label>
-      <input type="date" name="expiryDate" value="<%= fmtDateInput(item?.expiryDate) %>">
-    </div>
-    <div class="field">
-      <label class="field-label"><%= t('reagents.field.receivedDate') %></label>
-      <input type="date" name="receivedDate" value="<%= fmtDateInput(item?.receivedDate) %>">
-    </div>
-  </div>
-
   <div class="field">
     <label class="field-label"><%= t('reagents.field.notes') %></label>
     <textarea name="notes" rows="3" placeholder="<%= t('placeholder.notes') %>"><%= item?.notes || '' %></textarea>
@@ -166,5 +195,65 @@
   </div>
 
 </form>
+
+<script>
+(function () {
+  var rowsEl = document.getElementById('batch-rows');
+  var addBtn = document.getElementById('batch-add');
+  var totalEl = document.getElementById('batch-total');
+  var totalUnitEl = document.getElementById('batch-total-unit');
+  var unitSelect = document.querySelector('select[name="unit"]');
+  if (!rowsEl || !addBtn) return;
+
+  function updateTotal() {
+    var sum = 0;
+    rowsEl.querySelectorAll('input[name="batchQuantity"]').forEach(function (input) {
+      var value = Number(String(input.value || '').replace(',', '.'));
+      if (Number.isFinite(value) && value > 0) sum += value;
+    });
+    if (totalEl) totalEl.textContent = String(parseFloat(sum.toFixed(6)));
+    if (totalUnitEl) totalUnitEl.textContent = unitSelect ? unitSelect.value : '';
+  }
+
+  function bindRemove(row) {
+    var btn = row.querySelector('[data-remove-batch]');
+    if (!btn) return;
+    btn.addEventListener('click', function () {
+      var rows = rowsEl.querySelectorAll('[data-batch-row]');
+      if (rows.length <= 1) {
+        row.querySelectorAll('input').forEach(function (input) { input.value = ''; });
+      } else {
+        row.remove();
+      }
+      updateTotal();
+    });
+  }
+
+  function createRow() {
+    var row = document.createElement('div');
+    row.className = 'batch-row';
+    row.setAttribute('data-batch-row', '');
+    row.innerHTML =
+      '<input type="number" name="batchQuantity" class="form-input" step="any" min="0" placeholder="0">' +
+      '<input type="date" name="batchExpiryDate" class="form-input">' +
+      '<input type="date" name="batchReceivedDate" class="form-input">' +
+      '<button type="button" class="btn btn-ghost btn-sm batch-remove" data-remove-batch title="<%= t('reagents.batch.remove') %>">✕</button>';
+    bindRemove(row);
+    return row;
+  }
+
+  rowsEl.querySelectorAll('[data-batch-row]').forEach(bindRemove);
+  rowsEl.addEventListener('input', updateTotal);
+  if (unitSelect) unitSelect.addEventListener('change', updateTotal);
+  addBtn.addEventListener('click', function () {
+    var row = createRow();
+    rowsEl.appendChild(row);
+    row.querySelector('input[name="batchQuantity"]').focus();
+    updateTotal();
+  });
+
+  updateTotal();
+}());
+</script>
 
 <%- include('../layouts/bottom') %>

@@ -62,13 +62,6 @@ async function resolveUnit(data) {
     });
     return item?.unit || "";
   }
-  if (data.entityType === "consumable") {
-    const item = await prisma.consumable.findUnique({
-      where: { id: data.entityId },
-      select: { unit: true },
-    });
-    return item?.unit || "";
-  }
   return "";
 }
 

@@ -29,79 +29,9 @@ function buildPayload(body) {
   data.category  = body.category?.trim()  || null;
   data.notes     = body.notes?.trim()     || null;
 
-  // Items JSON
-  let items = [];
-  if (body.itemsJson) {
-    try {
-      const raw = JSON.parse(body.itemsJson);
-      if (Array.isArray(raw)) {
-        items = raw.map((it) => ({
-          entityType:    String(it.entityType || ""),
-          entityId:      parseInt(it.entityId) || 0,
-          quantityNeeded: it.quantityNeeded ? parseFloat(it.quantityNeeded) : null,
-          unit:          it.unit?.trim() || null,
-          notes:         it.notes?.trim() || null,
-        })).filter((it) => it.entityType && it.entityId > 0);
-      }
-    } catch (_) {}
-  }
-  data.items = items;
-
   if (errors.length) return { error: errors.join("; ") };
   return { data };
 }
-
-// ── GET /protocols/search-items  (JSON, used by form JS) ──
-
-router.get("/search-items", async (req, res, next) => {
-  try {
-    const q    = (req.query.q || "").trim();
-    const type = req.query.type || "all";
-    if (!q) return res.json([]);
-
-    const results = [];
-    const searchWhere = (extra = {}) => ({
-      deletedAt: null,
-      ...extra,
-      OR: [
-        { nameRu: { contains: q, mode: "insensitive" } },
-        { nameEn: { contains: q, mode: "insensitive" } },
-      ],
-    });
-
-    if (type === "all" || type === "reagent") {
-      const rows = await prisma.reagent.findMany({
-        where: searchWhere(),
-        select: { id: true, nameRu: true, nameEn: true, quantity: true, unit: true },
-        take: 10,
-        orderBy: { nameRu: "asc" },
-      });
-      rows.forEach((r) => results.push({ ...r, entityType: "reagent" }));
-    }
-
-    if (type === "all" || type === "consumable") {
-      const rows = await prisma.consumable.findMany({
-        where: searchWhere(),
-        select: { id: true, nameRu: true, nameEn: true, quantity: true, unit: true },
-        take: 10,
-        orderBy: { nameRu: "asc" },
-      });
-      rows.forEach((r) => results.push({ ...r, entityType: "consumable" }));
-    }
-
-    if (type === "all" || type === "equipment") {
-      const rows = await prisma.equipment.findMany({
-        where: searchWhere(),
-        select: { id: true, nameRu: true, nameEn: true, status: true },
-        take: 10,
-        orderBy: { nameRu: "asc" },
-      });
-      rows.forEach((r) => results.push({ ...r, entityType: "equipment" }));
-    }
-
-    res.json(results.slice(0, 20));
-  } catch (err) { next(err); }
-});
 
 // ── GET /protocols ────────────────────────────────────────
 
@@ -222,9 +152,7 @@ router.get("/:id/edit", async (req, res, next) => {
       return res.status(404).render("error", { code: 404, message: res.locals.t("error.404") });
     }
     assertEditAccess(protocol, req.user);
-    // Enrich items with entity names for the materials block
-    const enrichedItems = await svc.getItemsWithStock(protocol.items);
-    res.render("protocols/form", { item: protocol, enrichedItems, error: null, categories });
+    res.render("protocols/form", { item: protocol, error: null, categories });
   } catch (err) { next(err); }
 });
 
@@ -240,8 +168,7 @@ router.post("/:id", async (req, res, next) => {
     const { data, error } = buildPayload(req.body);
     if (error) {
       const categories = await svc.getCategories(req.user);
-      const enrichedItems = await svc.getItemsWithStock(current.items || []);
-      return res.render("protocols/form", { item: current, enrichedItems, error, categories });
+      return res.render("protocols/form", { item: current, error, categories });
     }
     const protocol = await svc.update(id, data, req.user.id, req.user);
     await logAudit(req.user.id, "protocol", id, "UPDATE", { titleRu: data.titleRu, version: protocol.version });

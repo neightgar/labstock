@@ -99,7 +99,7 @@
   <table class="data-table">
     <thead>
       <tr>
-        <th data-sort="nameRu"><%= t('reagents.col.name') %></th>
+        <th data-sort="<%= currentLang === 'en' ? 'nameEn' : 'nameRu' %>"><%= t('reagents.col.name') %></th>
         <th data-sort="casNumber"><%= t('reagents.col.cas') %></th>
         <th data-sort="manufacturer"><%= t('reagents.col.manufacturer') %></th>
         <th data-sort="quantity"><%= t('reagents.col.quantity') %></th>
@@ -112,17 +112,25 @@
     <tbody>
       <% items.forEach(item => {
         const now      = new Date();
-        const expired  = item.expiryDate && new Date(item.expiryDate) < now;
-        const expSoon  = !expired && item.expiryDate && new Date(item.expiryDate) < new Date(Date.now() + 7*86400000);
+        const batches  = Array.isArray(item.batches) ? item.batches : [];
+        const dated    = batches
+          .filter(function(b) { return Number(b.quantity) > 0 && b.expiryDate; })
+          .map(function(b) { return new Date(b.expiryDate); })
+          .sort(function(a, b) { return a - b; });
+        const distinctDates = Array.from(new Set(dated.map(function(d) { return d.toISOString().slice(0, 10); })));
+        const expired  = dated.some(function(d) { return d < now; });
+        const expSoon  = dated.some(function(d) { return d >= now && d < new Date(now.getTime() + 7*86400000); });
         const lowStock = item.minQuantity != null && item.quantity <= item.minQuantity;
         const rowClass = expired ? 'row-danger' : (lowStock ? 'row-warn' : '');
         const editable = canEditWorkspace(item.workspaceId);
+        const primaryName = currentLang === 'en' ? (item.nameEn || item.nameRu) : item.nameRu;
+        const secondaryName = currentLang === 'en' ? item.nameRu : item.nameEn;
       %>
       <tr class="<%= rowClass %>">
         <td>
-          <div class="cell-name"><%= item.nameRu %></div>
-          <% if (item.nameEn && item.nameEn !== item.nameRu) { %>
-            <div class="cell-sub"><%= item.nameEn %></div>
+          <div class="cell-name"><%= primaryName %></div>
+          <% if (secondaryName && secondaryName !== primaryName) { %>
+            <div class="cell-sub"><%= secondaryName %></div>
           <% } %>
         </td>
         <td class="cell-mono"><%= item.casNumber || '—' %></td>
@@ -136,10 +144,18 @@
         </td>
         <td><%= item.locationPath || (item.location ? (currentLang === 'ru' ? item.location.nameRu : item.location.nameEn) : '—') %></td>
         <td>
-          <% if (item.expiryDate) { %>
-            <span class="<%= expired ? 'text-danger' : expSoon ? 'text-warn' : '' %>">
-              <%= new Date(item.expiryDate).toLocaleDateString(currentLang === 'ru' ? 'ru-RU' : 'en-GB') %>
+          <% if (distinctDates.length > 0) {
+            const nearest = dated[0];
+            const nearestExpired = nearest < now;
+            const nearestSoon = nearest >= now && nearest < new Date(now.getTime() + 7*86400000);
+          %>
+            <span class="<%= nearestExpired ? 'text-danger' : nearestSoon ? 'text-warn' : '' %>"
+                  title="<%= distinctDates.join(', ') %>">
+              <%= nearest.toLocaleDateString(currentLang === 'ru' ? 'ru-RU' : 'en-GB') %>
             </span>
+            <% if (distinctDates.length > 1) { %>
+              <div class="cell-sub"><%= t('reagents.batch.multipleDates', { count: distinctDates.length }) %></div>
+            <% } %>
           <% } else { %>—<% } %>
         </td>
         <% if (showWsCol) { %>

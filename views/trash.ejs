@@ -2,7 +2,7 @@
   pageTitle    = t('trash.title');
   pageSubtitle = t('trash.subtitle');
   active       = 'trash';
-  const totalDeleted = reagents.length + consumables.length + equipment.length;
+  const totalDeleted = reagents.length;
 %>
 <%- include('layouts/top', { pageTitle, active }) %>
 
@@ -27,8 +27,10 @@
           </tr></thead>
           <tbody>`;
     for (const item of items) {
-      const delDate = item.deletedAt ? new Date(item.deletedAt).toLocaleDateString('ru-RU') : '—';
+      const delDate = item.deletedAt ? new Date(item.deletedAt).toLocaleDateString(currentLang === 'ru' ? 'ru-RU' : 'en-GB') : '—';
       const editable = canEditWorkspace(item.workspaceId);
+      const primary = currentLang === 'en' ? (item.nameEn || item.nameRu) : item.nameRu;
+      const secondary = currentLang === 'en' ? item.nameRu : item.nameEn;
       const actions = editable
         ? `<div class="table-actions">
             <form method="post" action="/trash/${type}/${item.id}/restore" style="display:inline">
@@ -42,8 +44,8 @@
         : `<span class="status-badge status-decommissioned">${t('admin.workspace.readOnly')}</span>`;
       html += `<tr>
         <td>
-          <div class="cell-name">${item.nameRu}</div>
-          ${item.nameEn && item.nameEn !== item.nameRu ? `<div class="cell-sub">${item.nameEn}</div>` : ''}
+          <div class="cell-name">${primary}</div>
+          ${secondary && secondary !== primary ? `<div class="cell-sub">${secondary}</div>` : ''}
         </td>
         <td class="cell-mono">${delDate}</td>
         <td>${actions}</td>
@@ -55,8 +57,6 @@
 %>
 
 <%- trashGroup(t('trash.reagents'), reagents, 'reagent') %>
-<%- trashGroup(t('trash.consumables'), consumables, 'consumable') %>
-<%- trashGroup(t('trash.equipment'), equipment, 'equipment') %>
 
 <div style="margin-top:8px">
   <a href="/" class="btn btn-ghost btn-sm">← <%= t('btn.back') %></a>

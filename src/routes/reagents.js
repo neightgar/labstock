@@ -15,6 +15,17 @@ const router = createRouter();
 
 // ── Helpers ───────────────────────────────────────────────
 
+function toArray(value) {
+  if (value === undefined || value === null) return [];
+  return Array.isArray(value) ? value : [value];
+}
+
+function parseDateOrNull(value) {
+  if (!value) return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
 function buildPayload(body) {
   const errors = [];
   const data = {};
@@ -32,10 +43,6 @@ function buildPayload(body) {
   data.catalogNumber          = body.catalogNumber?.trim()          || null;
   data.supplierCatalogNumber  = body.supplierCatalogNumber?.trim()  || null;
   data.notes                  = body.notes?.trim()                  || null;
-
-  const qty = parseFloat(body.quantity);
-  if (isNaN(qty)) errors.push("quantity должно быть числом");
-  else data.quantity = qty;
 
   const unit = body.unit?.trim();
   if (!unit) errors.push("unit обязательно");
@@ -55,8 +62,51 @@ function buildPayload(body) {
   data.locationId     = body.locationId     ? parseInt(body.locationId)     : null;
   data.manufacturerId = body.manufacturerId ? parseInt(body.manufacturerId) : null;
   data.supplierId     = body.supplierId     ? parseInt(body.supplierId)     : null;
-  data.expiryDate     = body.expiryDate  ? new Date(body.expiryDate)  : null;
-  data.receivedDate   = body.receivedDate ? new Date(body.receivedDate) : null;
+
+  // Batches: rows of quantity + expiryDate + receivedDate
+  const qtyList = toArray(body.batchQuantity);
+  const expList = toArray(body.batchExpiryDate);
+  const recList = toArray(body.batchReceivedDate);
+  const rowCount = Math.max(qtyList.length, expList.length, recList.length);
+  let batches = [];
+
+  if (rowCount > 0) {
+    for (let i = 0; i < rowCount; i++) {
+      const rawQty = qtyList[i] != null ? String(qtyList[i]).trim() : "";
+      const rawExp = expList[i] != null ? String(expList[i]).trim() : "";
+      const rawRec = recList[i] != null ? String(recList[i]).trim() : "";
+      if (!rawQty && !rawExp && !rawRec) continue;
+
+      const quantity = Number(rawQty.replace(",", "."));
+      if (!rawQty || Number.isNaN(quantity) || quantity < 0) {
+        errors.push("batchQuantity должно быть числом");
+        continue;
+      }
+      const expiryDate = rawExp ? parseDateOrNull(rawExp) : null;
+      const receivedDate = rawRec ? parseDateOrNull(rawRec) : null;
+      if (rawExp && !expiryDate) { errors.push("Некорректная дата срока годности"); continue; }
+      if (rawRec && !receivedDate) { errors.push("Некорректная дата получения"); continue; }
+      batches.push({ quantity, expiryDate, receivedDate });
+    }
+    if (batches.length === 0 && errors.length === 0) {
+      errors.push("Добавьте хотя бы одну партию с количеством");
+    }
+  } else if (body.quantity !== undefined && body.quantity !== "") {
+    const quantity = Number(String(body.quantity).replace(",", "."));
+    if (Number.isNaN(quantity) || quantity < 0) {
+      errors.push("quantity должно быть числом");
+    } else {
+      batches = [{
+        quantity,
+        expiryDate: parseDateOrNull(body.expiryDate),
+        receivedDate: parseDateOrNull(body.receivedDate),
+      }];
+    }
+  } else {
+    errors.push("Добавьте хотя бы одну партию с количеством");
+  }
+
+  data.batches = batches;
 
   if (errors.length) return { error: errors.join("; ") };
   return { data };

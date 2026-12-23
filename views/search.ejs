@@ -21,7 +21,7 @@
   </div>
 <% } else { %>
 
-<% [['reagents', results.reagents], ['consumables', results.consumables], ['equipment', results.equipment], ['protocols', results.protocols]].forEach(([cat, items]) => { %>
+<% [['reagents', results.reagents], ['protocols', results.protocols]].forEach(([cat, items]) => { %>
   <% if (!items || !items.length) return; %>
   <div class="ref-section">
     <div class="ref-section-header">
@@ -30,8 +30,10 @@
     <div class="ref-list">
       <% items.forEach(item => {
         const href = '/' + cat + '/' + item.id;
-        const name = item.nameRu || item.titleRu || '';
-        const sub  = item.nameEn || item.titleEn || item.casNumber || item.model || '';
+        const ru = item.nameRu || item.titleRu || '';
+        const en = item.nameEn || item.titleEn || '';
+        const name = currentLang === 'en' ? (en || ru) : ru;
+        const sub  = currentLang === 'en' ? ru : (en || item.casNumber || '');
       %>
       <div class="ref-row">
         <div class="ref-row-view">

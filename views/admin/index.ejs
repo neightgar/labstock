@@ -131,12 +131,12 @@
       <% workspaces.forEach(function(ws) { %>
       <tr>
         <td style="font-family:var(--font-mono);color:var(--text-muted);font-size:0.8rem"><%= ws.id %></td>
-        <td><%= ws.nameRu %></td>
+        <td><%= currentLang === 'en' ? (ws.nameEn || ws.nameRu) : ws.nameRu %></td>
         <td><%= ws.nameEn %></td>
         <td><%= ws._count.members %></td>
         <td style="color:var(--text-muted);font-size:0.82rem">
-          R:<%= ws._count.reagents %> C:<%= ws._count.consumables %>
-          E:<%= ws._count.equipment %> P:<%= ws._count.protocols %>
+          R:<%= ws._count.reagents %> C:<%= ws._count.cellCultures %>
+          P:<%= ws._count.protocols %>
           O:<%= ws._count.orderItems %>
         </td>
         <td class="td-actions">

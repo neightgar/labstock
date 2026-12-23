@@ -25,7 +25,7 @@ function bt(lang, key, params = {}) {
   let value = dict[key] || key;
 
   for (const [param, val] of Object.entries(params)) {
-    value = value.replace(`{${param}}`, String(val));
+    value = value.replaceAll(`{${param}}`, String(val));
   }
 
   return value;

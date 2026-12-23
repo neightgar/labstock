@@ -10,7 +10,8 @@
 
 ## Features
 
-- **Reagents, consumables, equipment** — full inventory management with filters, pagination, and XLSX import/export
+- **Reagents** — inventory management with expiry-date batches (total quantity = sum of batches), filters, pagination, and XLSX import/export
+- **Cell Culture Bank** — sample cards with storage location, cell/position, cell culture, supply date, freeze date, passage and number of samples
 - **Measurement units & packaging** — units dictionary (g, mL, pcs, bottle, pack…), accounting in consumer packages and reference amount per pack (e.g. 500 mL per bottle); unit selection from the dictionary in item forms, orders and API
 - **Soft delete & trash bin** — records are never permanently lost unless you choose
 - **Protocols (SOP)** — rich-text editor (Quill) with version history

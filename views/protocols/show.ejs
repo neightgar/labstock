@@ -1,13 +1,12 @@
 <%
-  pageTitle = protocol.titleRu;
+  const primaryTitle = currentLang === 'en' ? (protocol.titleEn || protocol.titleRu) : protocol.titleRu;
+  const secondaryTitle = currentLang === 'en' ? protocol.titleRu : protocol.titleEn;
+  pageTitle = primaryTitle;
   active    = 'protocols';
 
   // Stock indicator helper: returns 'green' | 'yellow' | 'red'
   function stockStatus(item) {
     if (!item.entity) return 'red';
-    if (item.entityType === 'equipment') {
-      return item.entity.status === 'WORKING' ? 'green' : 'red';
-    }
     const qty = item.entity.quantity;
     const min = item.entity.minQuantity;
     if (min == null) return qty > 0 ? 'green' : 'red';
@@ -18,9 +17,6 @@
 
   function stockTitle(item) {
     if (!item.entity) return t('protocols.stock.notFound');
-    if (item.entityType === 'equipment') {
-      return item.entity.status === 'WORKING' ? t('protocols.stock.ok') : t('protocols.stock.unavailable');
-    }
     const qty = item.entity.quantity;
     const min = item.entity.minQuantity;
     if (qty <= 0) return t('protocols.stock.outOfStock');
@@ -37,9 +33,9 @@
 <div class="detail-card">
   <div class="detail-header">
     <div>
-      <div class="detail-title"><%= protocol.titleRu %></div>
-      <% if (protocol.titleEn && protocol.titleEn !== protocol.titleRu) { %>
-        <div class="detail-subtitle"><%= protocol.titleEn %></div>
+      <div class="detail-title"><%= primaryTitle %></div>
+      <% if (secondaryTitle && secondaryTitle !== primaryTitle) { %>
+        <div class="detail-subtitle"><%= secondaryTitle %></div>
       <% } %>
       <div style="margin-top:6px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
         <% if (protocol.category) { %>
@@ -115,9 +111,9 @@
     <tbody>
       <% items.forEach(function(item) {
         const st = stockStatus(item);
-        const entityUrl = item.entityType === 'equipment'
-          ? '/equipment/' + item.entityId
-          : '/' + item.entityType + 's/' + item.entityId;
+        const entityUrl = item.entityType === 'reagent'
+          ? '/reagents/' + item.entityId
+          : '#';
       %>
       <tr>
         <td style="text-align:center">
@@ -133,11 +129,7 @@
           <% } %>
         </td>
         <td>
-          <span class="ref-badge">
-            <% if (item.entityType === 'reagent') { %><%= t('protocols.materials.typeReagent') %>
-            <% } else if (item.entityType === 'consumable') { %><%= t('protocols.materials.typeConsumable') %>
-            <% } else { %><%= t('protocols.materials.typeEquipment') %><% } %>
-          </span>
+          <span class="ref-badge"><%= t('protocols.materials.typeReagent') %></span>
         </td>
         <td>
           <% if (item.quantityNeeded) { %>
@@ -145,10 +137,8 @@
           <% } else { %>—<% } %>
         </td>
         <td style="font-size:0.85rem;color:var(--text-muted)">
-          <% if (item.entity && item.entityType !== 'equipment') { %>
+          <% if (item.entity) { %>
             <%= item.entity.quantity %> <%= item.entity.unit || '' %>
-          <% } else if (item.entity && item.entityType === 'equipment') { %>
-            <%= item.entity.status %>
           <% } else { %>—<% } %>
         </td>
         <td style="font-size:0.85rem;color:var(--text-muted)"><%= item.notes || '—' %></td>

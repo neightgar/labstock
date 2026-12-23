@@ -79,7 +79,7 @@ async function findById(id, user = null) {
 // ── Create ────────────────────────────────────────────────
 
 async function create(data, userId, user = null) {
-  const { items: itemsData = [], ...proto } = data;
+  const { items: _items, ...proto } = data;
   const workspaceId = resolveWorkspaceId(data, user);
 
   const protocol = await prisma.$transaction(async (tx) => {
@@ -93,12 +93,6 @@ async function create(data, userId, user = null) {
       },
       include: INCLUDE_FULL,
     });
-
-    if (itemsData.length > 0) {
-      await tx.protocolItem.createMany({
-        data: itemsData.map((it) => ({ ...it, protocolId: p.id })),
-      });
-    }
 
     await tx.protocolVersion.create({
       data: {
@@ -124,19 +118,22 @@ async function update(id, data, userId, user = null) {
   const item = await findById(id, user);
   assertAccess(item, user);
 
-  const { items: itemsData = [], ...proto } = data;
+  const { items: itemsData, ...proto } = data;
   const current = await prisma.protocol.findUnique({ where: { id } });
   const newVersion = (current?.version ?? 0) + 1;
 
   await prisma.$transaction(async (tx) => {
-    await tx.protocolItem.deleteMany({ where: { protocolId: id } });
+    // Legacy protocol materials remain untouched; the materials editor was removed.
+    if (Array.isArray(itemsData)) {
+      await tx.protocolItem.deleteMany({ where: { protocolId: id } });
+    }
 
     await tx.protocol.update({
       where: { id },
       data: { ...proto, updatedBy: userId, version: newVersion },
     });
 
-    if (itemsData.length > 0) {
+    if (Array.isArray(itemsData) && itemsData.length > 0) {
       await tx.protocolItem.createMany({
         data: itemsData.map((it) => ({ ...it, protocolId: id })),
       });
@@ -194,16 +191,6 @@ async function getItemsWithStock(items) {
           entity = await prisma.reagent.findFirst({
             where: { id: item.entityId, deletedAt: null },
             select: { id: true, nameRu: true, nameEn: true, quantity: true, minQuantity: true, unit: true },
-          });
-        } else if (item.entityType === "consumable") {
-          entity = await prisma.consumable.findFirst({
-            where: { id: item.entityId, deletedAt: null },
-            select: { id: true, nameRu: true, nameEn: true, quantity: true, minQuantity: true, unit: true },
-          });
-        } else if (item.entityType === "equipment") {
-          entity = await prisma.equipment.findFirst({
-            where: { id: item.entityId, deletedAt: null },
-            select: { id: true, nameRu: true, nameEn: true, status: true },
           });
         }
       } catch (_) {}

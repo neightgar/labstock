@@ -3,7 +3,7 @@ const bcrypt = require("bcrypt");
 const { sendTelegramMessage } = require("./telegram");
 const { getSetting, setSetting } = require("./settings");
 const { bt } = require("./botI18n");
-const { search } = require("./search");
+const reagentSvc = require("./reagentService");
 const { parseChange, applyChange } = require("../utils/unitConverter");
 const { logAudit } = require("../middleware/audit");
 const { itemLink, pageLink } = require("../utils/appUrl");
@@ -69,6 +69,30 @@ function wsBotWhere(workspaces, isAdmin) {
 /** Workspace display name in the given lang. */
 function wsName(ws, lang) {
   return (lang === "en" && ws.nameEn) ? ws.nameEn : ws.nameRu;
+}
+
+/** Case-insensitive substring match (works for Cyrillic, unlike SQLite LIKE). */
+function matchesQuery(fields, query) {
+  const q = String(query || "").toLocaleLowerCase();
+  return fields.some((value) => String(value || "").toLocaleLowerCase().includes(q));
+}
+
+function distinctExpiryDates(batches) {
+  const dates = (batches || [])
+    .filter((b) => Number(b.quantity) > 0 && b.expiryDate)
+    .map((b) => formatDate(b.expiryDate));
+  return [...new Set(dates)].sort();
+}
+
+/** Reagent line for bot search: total quantity + workspace + multiple-expiry warning. */
+function reagentSearchLine(item, lang) {
+  const ws = item.workspace ? wsName(item.workspace, lang) : `#${item.workspaceId}`;
+  const dates = distinctExpiryDates(item.batches);
+  let line = `\u2014 ${getName(item, lang)}: ${item.quantity}${item.unit ? ` ${item.unit}` : ""} (${ws})`;
+  if (dates.length > 1) {
+    line += `\n   \u26A0 ${bt(lang, "bot.search.multipleDates", { dates: dates.join(", ") })}`;
+  }
+  return line;
 }
 
 /** Group an array of items by workspaceId. */
@@ -517,8 +541,8 @@ async function handleJoinStep(chatId, text, state, message) {
 
 // ── Shared formatting helpers ─────────────────────────────
 
-function typeLabel(entityType, lang) {
-  return bt(lang, entityType === "consumable" ? "bot.type.consumable" : "bot.type.reagent");
+function typeLabel(_entityType, lang) {
+  return bt(lang, "bot.type.reagent");
 }
 
 /** "text · https://app/entity/id" — link is omitted when APP_URL is not set. */
@@ -543,28 +567,49 @@ function stateParams(item, lang) {
   };
 }
 
-/** Reagents and consumables the user may edit, matched by RU/EN name. */
+/** Reagents the user may edit, matched case-insensitively by RU/EN name/CAS. */
 async function searchEditableItems(query, wsFilter, limit = 10) {
-  const where = {
-    deletedAt: null,
-    OR: [{ nameRu: { contains: query } }, { nameEn: { contains: query } }],
-    ...wsFilter,
-  };
-  const select = {
-    id: true, nameRu: true, nameEn: true, quantity: true, unit: true, workspaceId: true,
-  };
+  const rows = await prisma.reagent.findMany({
+    where: { deletedAt: null, ...wsFilter },
+    select: {
+      id: true, nameRu: true, nameEn: true, casNumber: true, quantity: true, unit: true,
+      workspaceId: true, expiryDate: true, receivedDate: true,
+      batches: { orderBy: [{ expiryDate: "asc" }, { id: "asc" }] },
+    },
+    orderBy: { nameRu: "asc" },
+    take: 300,
+  });
 
-  const [reagents, consumables] = await Promise.all([
-    prisma.reagent.findMany({ where, select, orderBy: { nameRu: "asc" }, take: limit }),
-    prisma.consumable.findMany({ where, select, orderBy: { nameRu: "asc" }, take: limit }),
-  ]);
+  return rows
+    .filter((r) => matchesQuery([r.nameRu, r.nameEn, r.casNumber], query))
+    .slice(0, limit)
+    .map((r) => ({ ...r, entityType: "reagent" }));
+}
 
-  return [
-    ...reagents.map((r) => ({ ...r, entityType: "reagent" })),
-    ...consumables.map((c) => ({ ...c, entityType: "consumable" })),
-  ]
-    .sort((a, b) => a.nameRu.localeCompare(b.nameRu))
-    .slice(0, limit);
+function editBatchesFor(selected) {
+  const batches = Array.isArray(selected.batches) ? selected.batches : [];
+  if (batches.length > 0) return batches;
+  return [{
+    id: null,
+    quantity: selected.quantity,
+    expiryDate: selected.expiryDate || null,
+    receivedDate: selected.receivedDate || null,
+  }];
+}
+
+function batchLine(batch, unit, lang) {
+  const qty = `${batch.quantity}${unit ? ` ${unit}` : ""}`;
+  if (!batch.expiryDate) return qty;
+  return `${qty} \u2014 ${bt(lang, "bot.edit.until")} ${formatDate(batch.expiryDate)}`;
+}
+
+function buildBatchChange(selected, batch, parsed) {
+  const oldBatchQty = batch.id == null ? Number(selected.quantity || 0) : Number(batch.quantity || 0);
+  const newBatchQty = applyChange(oldBatchQty, selected.unit, parsed.sign * parsed.value, parsed.unit);
+  const oldTotal = Number(selected.quantity || 0);
+  const newTotal = parseFloat((oldTotal - oldBatchQty + newBatchQty).toFixed(6));
+  if (newTotal < 0) throw new Error("Количество не может быть отрицательным");
+  return { batch, parsed, oldBatchQty, newBatchQty, oldTotal, newTotal };
 }
 
 // ── /edit state machine ───────────────────────────────────
@@ -657,22 +702,64 @@ async function handleEditStep(chatId, text, user, lang) {
       return true;
     }
 
+    const batches = editBatchesFor(sess.selected);
+    if (batches.length > 1) {
+      sess.pendingChange = parsed;
+      sess.candidates = batches;
+      sess.step = "batch_select";
+      const lines = [bt(lang, "bot.edit.selectBatch", { name: getName(sess.selected, lang) })];
+      batches.forEach((batch, i) => {
+        lines.push(`${i + 1}. ${batchLine(batch, sess.selected.unit, lang)}`);
+      });
+      lines.push(bt(lang, "bot.edit.enterNumber"));
+      await sendTelegramMessage(chatId, lines.join("\n"));
+      return true;
+    }
+
     try {
-      const newQty = applyChange(
-        sess.selected.quantity, sess.selected.unit,
-        parsed.sign * parsed.value, parsed.unit,
-      );
-      sess.change = { newQty };
+      sess.change = buildBatchChange(sess.selected, batches[0], parsed);
       sess.step   = "confirm";
-      await sendTelegramMessage(chatId, bt(lang, "bot.edit.confirm", {
-        name:   getName(sess.selected, lang),
-        type:   typeLabel(sess.selected.entityType, lang),
-        oldQty: sess.selected.quantity,
-        unit:   sess.selected.unit,
-        newQty,
+      const ch = sess.change;
+      await sendTelegramMessage(chatId, bt(lang, "bot.edit.confirmBatch", {
+        name:      getName(sess.selected, lang),
+        oldBatch: ch.oldBatchQty,
+        newBatch: ch.newBatchQty,
+        expiry:   ch.batch.expiryDate ? formatDate(ch.batch.expiryDate) : "\u2014",
+        oldQty:   ch.oldTotal,
+        newQty:   ch.newTotal,
+        unit:     sess.selected.unit,
       }));
     } catch (err) {
       await sendTelegramMessage(chatId, err.message + "\n" + bt(lang, "bot.edit.currentState", stateParams(sess.selected, lang)));
+    }
+    return true;
+  }
+
+  // ── step: choose batch when expiry dates differ ───────
+  if (sess.step === "batch_select") {
+    const n = parseInt(text.trim(), 10);
+    const batches = sess.candidates || [];
+    if (isNaN(n) || n < 1 || n > batches.length) {
+      await sendTelegramMessage(chatId, bt(lang, "bot.edit.invalidNumber", { max: batches.length }));
+      return true;
+    }
+    try {
+      sess.change = buildBatchChange(sess.selected, batches[n - 1], sess.pendingChange);
+      sess.step = "confirm";
+      const ch = sess.change;
+      await sendTelegramMessage(chatId, bt(lang, "bot.edit.confirmBatch", {
+        name:      getName(sess.selected, lang),
+        oldBatch: ch.oldBatchQty,
+        newBatch: ch.newBatchQty,
+        expiry:   ch.batch.expiryDate ? formatDate(ch.batch.expiryDate) : "\u2014",
+        oldQty:   ch.oldTotal,
+        newQty:   ch.newTotal,
+        unit:     sess.selected.unit,
+      }));
+    } catch (err) {
+      await sendTelegramMessage(chatId, err.message);
+      sess.step = "change";
+      await sendTelegramMessage(chatId, bt(lang, "bot.edit.currentState", stateParams(sess.selected, lang)));
     }
     return true;
   }
@@ -697,25 +784,32 @@ async function handleEditStep(chatId, text, user, lang) {
     const { selected, change } = sess;
     clearEditSession(chatId);
 
-    // Consumables keep an integer quantity
-    const newQty = selected.entityType === "consumable"
-      ? Math.max(0, Math.round(change.newQty))
-      : change.newQty;
+    try {
+      if (change.batch.id == null) {
+        // Legacy reagent without batch rows: create one with the new quantity.
+        await reagentSvc.update(selected.id, { quantity: change.newBatchQty }, user);
+      } else {
+        await reagentSvc.updateBatchQuantity({
+          reagentId: selected.id,
+          batchId: change.batch.id,
+          quantity: change.newBatchQty,
+        });
+      }
+    } catch (err) {
+      await sendTelegramMessage(chatId, err.message || "Ошибка обновления");
+      return true;
+    }
 
-    const model = selected.entityType === "consumable" ? prisma.consumable : prisma.reagent;
-    await model.update({
-      where: { id: selected.id },
-      data:  { quantity: newQty },
-    });
-
-    await logAudit(user.id, selected.entityType, selected.id, "UPDATE", {
-      quantity: { from: selected.quantity, to: newQty },
+    await logAudit(user.id, "reagent", selected.id, "UPDATE", {
+      quantity: { from: change.oldTotal, to: change.newTotal },
+      batchId: change.batch.id,
+      batchQuantity: { from: change.oldBatchQty, to: change.newBatchQty },
       source: "telegram_bot",
     });
 
     await sendTelegramMessage(chatId, bt(lang, "bot.edit.done", {
       name:   getName(selected, lang),
-      newQty,
+      newQty: change.newTotal,
       unit:   selected.unit,
     }));
     return true;
@@ -734,7 +828,7 @@ const SALT_ROUNDS      = process.env.NODE_ENV === "production" ? 12 : 10;
 const MENU_TIMEOUT_MS  = 10 * 60 * 1000;
 
 const MENU_LABELS = [
-  "join", "search", "add", "addReagent", "addConsumable", "edit",
+  "join", "search", "add", "addReagent", "edit",
   "orders", "ordersActive", "ordersNew", "stats", "users",
   "usersList", "usersAdd", "usersDelete", "usersRoleUser", "usersRoleAdmin",
   "help", "back", "hide",
@@ -781,7 +875,7 @@ function mainKeyboard(lang, isAdmin) {
 
 function addKeyboard(lang) {
   return replyKeyboard([
-    [bt(lang, "bot.menu.addReagent"), bt(lang, "bot.menu.addConsumable")],
+    [bt(lang, "bot.menu.addReagent")],
     [bt(lang, "bot.menu.back")],
   ]);
 }
@@ -854,35 +948,30 @@ function workspacesLine(workspaces, lang) {
 
 // ── /add wizard (reagent / consumable) ────────────────────
 
-async function startAdd(chatId, lang, entityType) {
-  setMenuState(chatId, lang, "add_name", { entityType });
+async function startAdd(chatId, lang) {
+  setMenuState(chatId, lang, "add_name", {});
   await sendTelegramMessage(chatId, bt(lang, "bot.menu.addAskName", {
-    type: typeLabel(entityType, lang),
+    type: typeLabel("reagent", lang),
   }), { reply_markup: addKeyboard(lang) });
 }
 
 async function finishAdd(chatId, user, lang, state) {
-  const { entityType, name, quantity, unit, workspaceId } = state.data;
+  const { name, quantity, unit, workspaceId } = state.data;
   const workspaces = await getWorkspaces(user);
   const ws = workspaces.find((w) => w.id === workspaceId);
 
-  const finalQty = entityType === "consumable" ? Math.max(1, Math.round(quantity)) : quantity;
-  const model = entityType === "consumable" ? prisma.consumable : prisma.reagent;
-
-  const record = await model.create({
-    data: {
-      nameRu: name,
-      nameEn: name,
-      quantity: finalQty,
-      unit,
-      createdBy: user.id,
-      workspaceId,
-    },
-  });
-
-  await logAudit(user.id, entityType, record.id, "CREATE", {
+  const record = await reagentSvc.create({
     nameRu: name,
-    quantity: finalQty,
+    nameEn: name,
+    quantity,
+    unit,
+    createdBy: user.id,
+    workspaceId,
+  }, user);
+
+  await logAudit(user.id, "reagent", record.id, "CREATE", {
+    nameRu: name,
+    quantity,
     unit,
     workspaceId,
     source: "telegram_bot",
@@ -891,10 +980,10 @@ async function finishAdd(chatId, user, lang, state) {
   clearMenuState(chatId);
   await sendTelegramMessage(chatId, withLink(bt(lang, "bot.menu.addDone", {
     name,
-    qty: finalQty,
+    qty: quantity,
     unit,
     ws: ws ? wsName(ws, lang) : `#${workspaceId}`,
-  }), entityType, record.id), { reply_markup: mainKeyboard(lang, user.role === "admin") });
+  }), "reagent", record.id), { reply_markup: mainKeyboard(lang, user.role === "admin") });
 }
 
 // ── /orders → new order wizard ────────────────────────────
@@ -915,7 +1004,7 @@ async function finishOrder(chatId, user, lang, state) {
     data: {
       nameRu: name,
       nameEn: name,
-      entityType: "consumable",
+      entityType: "manual",
       quantity,
       unit: unit || "",
       supplier: supplier || null,
@@ -1119,11 +1208,7 @@ async function handleMenuAction(action, chatId, user, lang) {
       return true;
 
     case "addReagent":
-      await startAdd(chatId, lang, "reagent");
-      return true;
-
-    case "addConsumable":
-      await startAdd(chatId, lang, "consumable");
+      await startAdd(chatId, lang);
       return true;
 
     case "edit":
@@ -1253,8 +1338,7 @@ async function handleMenuStep(chatId, text, user, lang) {
 
   if (state.step === "add_qty") {
     const quantity = parseNumber(value);
-    const isIntegerType = state.data.entityType === "consumable";
-    if (!(quantity > 0) || (isIntegerType && quantity % 1 !== 0)) {
+    if (!(quantity > 0)) {
       await sendTelegramMessage(chatId, bt(lang, "bot.menu.addBadQty"));
       return true;
     }
@@ -1497,23 +1581,15 @@ async function handleLow(chatId, user, lang) {
   const multiWs  = workspaces.length > 1 || isAdmin;
   const where    = wsBotWhere(workspaces, isAdmin);
 
-  const [reagents, consumables] = await Promise.all([
-    prisma.reagent.findMany({
-      where: { deletedAt: null, minQuantity: { not: null }, ...where },
-      select: { id: true, nameRu: true, nameEn: true, quantity: true, minQuantity: true, unit: true, workspaceId: true },
-      orderBy: { nameRu: "asc" },
-    }),
-    prisma.consumable.findMany({
-      where: { deletedAt: null, minQuantity: { not: null }, ...where },
-      select: { id: true, nameRu: true, nameEn: true, quantity: true, minQuantity: true, unit: true, workspaceId: true },
-      orderBy: { nameRu: "asc" },
-    }),
-  ]);
+  const reagents = await prisma.reagent.findMany({
+    where: { deletedAt: null, minQuantity: { not: null }, ...where },
+    select: { id: true, nameRu: true, nameEn: true, quantity: true, minQuantity: true, unit: true, workspaceId: true },
+    orderBy: { nameRu: "asc" },
+  });
 
-  const lowReagents    = reagents.filter(r => r.quantity <= r.minQuantity);
-  const lowConsumables = consumables.filter(c => c.quantity <= c.minQuantity);
+  const lowReagents = reagents.filter((r) => r.quantity <= r.minQuantity);
 
-  if (lowReagents.length === 0 && lowConsumables.length === 0) {
+  if (lowReagents.length === 0) {
     await sendTelegramMessage(chatId, bt(lang, "bot.low.title") + "\n\n" + bt(lang, "bot.low.empty"));
     return;
   }
@@ -1521,43 +1597,19 @@ async function handleLow(chatId, user, lang) {
   const lines = [bt(lang, "bot.low.title")];
 
   if (multiWs) {
-    const allItems = [
-      ...lowReagents.map(r => ({ ...r, _type: "reagent" })),
-      ...lowConsumables.map(c => ({ ...c, _type: "consumable" })),
-    ];
-    const groups = groupByWs(allItems);
-
+    const groups = groupByWs(lowReagents);
     for (const wsId of Object.keys(groups)) {
       const ws = wmap[Number(wsId)];
       lines.push("\n\u{1F4C1} " + (ws ? wsName(ws, lang) : `#${wsId}`));
-      const g = groups[wsId];
-      const gReagents    = g.filter(i => i._type === "reagent");
-      const gConsumables = g.filter(i => i._type === "consumable");
-      if (gReagents.length > 0) {
-        lines.push(bt(lang, "bot.low.reagents"));
-        for (const r of gReagents) {
-          lines.push(withLink(`\u2014 ${getName(r, lang)}: ${r.quantity} / ${bt(lang, "bot.notify.min")} ${r.minQuantity} ${r.unit}`, "reagent", r.id));
-        }
-      }
-      if (gConsumables.length > 0) {
-        lines.push(bt(lang, "bot.low.consumables"));
-        for (const c of gConsumables) {
-          lines.push(withLink(`\u2014 ${getName(c, lang)}: ${c.quantity} / ${bt(lang, "bot.notify.min")} ${c.minQuantity} ${c.unit}`, "consumable", c.id));
-        }
-      }
-    }
-  } else {
-    if (lowReagents.length > 0) {
-      lines.push("\n" + bt(lang, "bot.low.reagents"));
-      for (const r of lowReagents) {
+      lines.push(bt(lang, "bot.low.reagents"));
+      for (const r of groups[wsId]) {
         lines.push(withLink(`\u2014 ${getName(r, lang)}: ${r.quantity} / ${bt(lang, "bot.notify.min")} ${r.minQuantity} ${r.unit}`, "reagent", r.id));
       }
     }
-    if (lowConsumables.length > 0) {
-      lines.push("\n" + bt(lang, "bot.low.consumables"));
-      for (const c of lowConsumables) {
-        lines.push(withLink(`\u2014 ${getName(c, lang)}: ${c.quantity} / ${bt(lang, "bot.notify.min")} ${c.minQuantity} ${c.unit}`, "consumable", c.id));
-      }
+  } else {
+    lines.push("\n" + bt(lang, "bot.low.reagents"));
+    for (const r of lowReagents) {
+      lines.push(withLink(`\u2014 ${getName(r, lang)}: ${r.quantity} / ${bt(lang, "bot.notify.min")} ${r.minQuantity} ${r.unit}`, "reagent", r.id));
     }
   }
 
@@ -1572,20 +1624,13 @@ async function handleExpiring(chatId, user, lang) {
   const where    = wsBotWhere(workspaces, isAdmin);
   const limit    = new Date(Date.now() + EXPIRY_WINDOW_DAYS * 24 * 60 * 60 * 1000);
 
-  const [reagents, consumables] = await Promise.all([
-    prisma.reagent.findMany({
-      where: { deletedAt: null, expiryDate: { not: null, lte: limit }, ...where },
-      select: { id: true, nameRu: true, nameEn: true, expiryDate: true, workspaceId: true },
-      orderBy: { expiryDate: "asc" },
-    }),
-    prisma.consumable.findMany({
-      where: { deletedAt: null, expiryDate: { not: null, lte: limit }, ...where },
-      select: { id: true, nameRu: true, nameEn: true, expiryDate: true, workspaceId: true },
-      orderBy: { expiryDate: "asc" },
-    }),
-  ]);
+  const reagents = await prisma.reagent.findMany({
+    where: { deletedAt: null, expiryDate: { not: null, lte: limit }, ...where },
+    select: { id: true, nameRu: true, nameEn: true, expiryDate: true, workspaceId: true },
+    orderBy: { expiryDate: "asc" },
+  });
 
-  if (reagents.length === 0 && consumables.length === 0) {
+  if (reagents.length === 0) {
     await sendTelegramMessage(chatId, bt(lang, "bot.expiring.title") + "\n\n" + bt(lang, "bot.expiring.empty"));
     return;
   }
@@ -1593,43 +1638,19 @@ async function handleExpiring(chatId, user, lang) {
   const lines = [bt(lang, "bot.expiring.title")];
 
   if (multiWs) {
-    const allItems = [
-      ...reagents.map(r => ({ ...r, _type: "reagent" })),
-      ...consumables.map(c => ({ ...c, _type: "consumable" })),
-    ];
-    const groups = groupByWs(allItems);
-
+    const groups = groupByWs(reagents);
     for (const wsId of Object.keys(groups)) {
       const ws = wmap[Number(wsId)];
       lines.push("\n\u{1F4C1} " + (ws ? wsName(ws, lang) : `#${wsId}`));
-      const g = groups[wsId];
-      const gReagents    = g.filter(i => i._type === "reagent");
-      const gConsumables = g.filter(i => i._type === "consumable");
-      if (gReagents.length > 0) {
-        lines.push(bt(lang, "bot.expiring.reagents"));
-        for (const r of gReagents) {
-          lines.push(withLink(`\u2014 ${getName(r, lang)}: ${bt(lang, "bot.notify.until")} ${formatDate(r.expiryDate)}`, "reagent", r.id));
-        }
-      }
-      if (gConsumables.length > 0) {
-        lines.push(bt(lang, "bot.expiring.consumables"));
-        for (const c of gConsumables) {
-          lines.push(withLink(`\u2014 ${getName(c, lang)}: ${bt(lang, "bot.notify.until")} ${formatDate(c.expiryDate)}`, "consumable", c.id));
-        }
-      }
-    }
-  } else {
-    if (reagents.length > 0) {
-      lines.push("\n" + bt(lang, "bot.expiring.reagents"));
-      for (const r of reagents) {
+      lines.push(bt(lang, "bot.expiring.reagents"));
+      for (const r of groups[wsId]) {
         lines.push(withLink(`\u2014 ${getName(r, lang)}: ${bt(lang, "bot.notify.until")} ${formatDate(r.expiryDate)}`, "reagent", r.id));
       }
     }
-    if (consumables.length > 0) {
-      lines.push("\n" + bt(lang, "bot.expiring.consumables"));
-      for (const c of consumables) {
-        lines.push(withLink(`\u2014 ${getName(c, lang)}: ${bt(lang, "bot.notify.until")} ${formatDate(c.expiryDate)}`, "consumable", c.id));
-      }
+  } else {
+    lines.push("\n" + bt(lang, "bot.expiring.reagents"));
+    for (const r of reagents) {
+      lines.push(withLink(`\u2014 ${getName(r, lang)}: ${bt(lang, "bot.notify.until")} ${formatDate(r.expiryDate)}`, "reagent", r.id));
     }
   }
 
@@ -1637,45 +1658,46 @@ async function handleExpiring(chatId, user, lang) {
 }
 
 async function handleSearch(chatId, query, user, lang) {
-  if (!query || query.trim().length < 2) {
+  const q = String(query || "").trim();
+  if (q.length < 2) {
     await sendTelegramMessage(chatId, bt(lang, "bot.search.usage"));
     return;
   }
 
   const isAdmin    = user.role === "admin";
   const workspaces = await getWorkspaces(user);
-  const wmap       = Object.fromEntries(workspaces.map((w) => [w.id, w]));
-  const multiWs    = workspaces.length > 1 || isAdmin;
+  const where      = wsBotWhere(workspaces, isAdmin);
 
-  let results;
+  const [reagentRows, protocolRows] = await Promise.all([
+    prisma.reagent.findMany({
+      where: { deletedAt: null, ...where },
+      select: {
+        id: true, nameRu: true, nameEn: true, casNumber: true, formula: true, notes: true,
+        quantity: true, unit: true, workspaceId: true,
+        workspace: { select: { id: true, nameRu: true, nameEn: true } },
+        batches: { select: { quantity: true, expiryDate: true }, orderBy: { expiryDate: "asc" } },
+      },
+      orderBy: { nameRu: "asc" },
+      take: 500,
+    }),
+    prisma.protocol.findMany({
+      where: { deletedAt: null, ...where },
+      select: { id: true, titleRu: true, titleEn: true, category: true, notes: true },
+      orderBy: { updatedAt: "desc" },
+      take: 200,
+    }),
+  ]);
 
-  if (!multiWs) {
-    // Single workspace — simple search with workspace filter
-    const fakeUser = { role: "user", activeWorkspaceId: workspaces[0]?.id ?? null };
-    results = await search(query.trim(), lang, fakeUser, 5);
-  } else if (isAdmin) {
-    // Admin — search all data
-    results = await search(query.trim(), lang, { role: "admin", activeWorkspaceId: null }, 5);
-  } else {
-    // Multi-workspace user — search per workspace and merge
-    const perWs = await Promise.all(
-      workspaces.map((ws) =>
-        search(query.trim(), lang, { role: "user", activeWorkspaceId: ws.id }, 3)
-          .then((r) => ({ wsId: ws.id, ...r }))
-      )
-    );
-    results = { reagents: [], consumables: [], equipment: [], protocols: [], _perWs: perWs };
-    for (const r of perWs) {
-      results.reagents.push(...r.reagents);
-      results.consumables.push(...r.consumables);
-      results.equipment.push(...r.equipment);
-      results.protocols.push(...r.protocols);
-    }
-    results._perWs = perWs;
-  }
+  const results = {
+    reagents: reagentRows
+      .filter((r) => matchesQuery([r.nameRu, r.nameEn, r.casNumber, r.formula, r.notes], q))
+      .slice(0, 8),
+    protocols: protocolRows
+      .filter((p) => matchesQuery([p.titleRu, p.titleEn, p.category, p.notes], q))
+      .slice(0, 8),
+  };
 
-  const total = results.reagents.length + results.consumables.length +
-                results.equipment.length + results.protocols.length;
+  const total = results.reagents.length + results.protocols.length;
 
   if (total === 0) {
     await sendTelegramMessage(chatId, bt(lang, "bot.search.title", { query }) + "\n\n" + bt(lang, "bot.search.empty"));
@@ -1684,51 +1706,14 @@ async function handleSearch(chatId, query, user, lang) {
 
   const lines = [bt(lang, "bot.search.title", { query })];
 
-  if (multiWs && results._perWs) {
-    for (const r of results._perWs) {
-      const wsTotal = r.reagents.length + r.consumables.length + r.equipment.length + r.protocols.length;
-      if (wsTotal === 0) continue;
-      const ws = wmap[r.wsId];
-      lines.push("\n\u{1F4C1} " + (ws ? wsName(ws, lang) : `#${r.wsId}`));
-      if (r.reagents.length > 0) {
-        lines.push(bt(lang, "bot.search.reagents"));
-        for (const item of r.reagents) lines.push(`\u2014 ${lang === "en" && item.nameEn ? item.nameEn : item.nameRu}`);
-      }
-      if (r.consumables.length > 0) {
-        lines.push(bt(lang, "bot.search.consumables"));
-        for (const item of r.consumables) lines.push(`\u2014 ${lang === "en" && item.nameEn ? item.nameEn : item.nameRu}`);
-      }
-      if (r.equipment.length > 0) {
-        lines.push(bt(lang, "bot.search.equipment"));
-        for (const item of r.equipment) {
-          const label = lang === "en" && item.nameEn ? item.nameEn : item.nameRu;
-          lines.push(`\u2014 ${item.model ? `${label} (${item.model})` : label}`);
-        }
-      }
-      if (r.protocols.length > 0) {
-        lines.push(bt(lang, "bot.search.protocols"));
-        for (const item of r.protocols) lines.push(`\u2014 ${lang === "en" && item.titleEn ? item.titleEn : item.titleRu}`);
-      }
-    }
-  } else {
-    if (results.reagents.length > 0) {
-      lines.push("\n" + bt(lang, "bot.search.reagents"));
-      for (const r of results.reagents) lines.push(`\u2014 ${lang === "en" && r.nameEn ? r.nameEn : r.nameRu}`);
-    }
-    if (results.consumables.length > 0) {
-      lines.push("\n" + bt(lang, "bot.search.consumables"));
-      for (const c of results.consumables) lines.push(`\u2014 ${lang === "en" && c.nameEn ? c.nameEn : c.nameRu}`);
-    }
-    if (results.equipment.length > 0) {
-      lines.push("\n" + bt(lang, "bot.search.equipment"));
-      for (const e of results.equipment) {
-        const label = lang === "en" && e.nameEn ? e.nameEn : e.nameRu;
-        lines.push(`\u2014 ${e.model ? `${label} (${e.model})` : label}`);
-      }
-    }
-    if (results.protocols.length > 0) {
-      lines.push("\n" + bt(lang, "bot.search.protocols"));
-      for (const p of results.protocols) lines.push(`\u2014 ${lang === "en" && p.titleEn ? p.titleEn : p.titleRu}`);
+  if (results.reagents.length > 0) {
+    lines.push("\n" + bt(lang, "bot.search.reagents"));
+    for (const r of results.reagents) lines.push(reagentSearchLine(r, lang));
+  }
+  if (results.protocols.length > 0) {
+    lines.push("\n" + bt(lang, "bot.search.protocols"));
+    for (const p of results.protocols) {
+      lines.push(`\u2014 ${lang === "en" && p.titleEn ? p.titleEn : p.titleRu}`);
     }
   }
 
@@ -1799,30 +1784,22 @@ async function handleStats(chatId, user, lang) {
   const where      = wsBotWhere(workspaces, isAdmin);
   const limitDate  = new Date(Date.now() + EXPIRY_WINDOW_DAYS * 24 * 60 * 60 * 1000);
 
-  const [reagents, consumables, equipment, protocols, orders] = await Promise.all([
+  const [reagents, protocols, orders] = await Promise.all([
     prisma.reagent.findMany({
       where: { deletedAt: null, ...where },
       select: { quantity: true, minQuantity: true, expiryDate: true },
     }),
-    prisma.consumable.findMany({
-      where: { deletedAt: null, ...where },
-      select: { quantity: true, minQuantity: true, expiryDate: true },
-    }),
-    prisma.equipment.count({ where: { deletedAt: null, ...where } }),
     prisma.protocol.count({ where: { deletedAt: null, ...where } }),
     prisma.orderItem.count({ where: { status: "ACTIVE", ...where } }),
   ]);
 
-  const stock    = [...reagents, ...consumables];
-  const low      = stock.filter((i) => i.minQuantity != null && i.quantity <= i.minQuantity).length;
-  const expiring = stock.filter((i) => i.expiryDate && new Date(i.expiryDate) <= limitDate).length;
+  const low      = reagents.filter((i) => i.minQuantity != null && i.quantity <= i.minQuantity).length;
+  const expiring = reagents.filter((i) => i.expiryDate && new Date(i.expiryDate) <= limitDate).length;
 
   const lines = [
     bt(lang, "bot.stats.title"),
     "",
     bt(lang, "bot.stats.reagents",    { count: reagents.length }),
-    bt(lang, "bot.stats.consumables", { count: consumables.length }),
-    bt(lang, "bot.stats.equipment",   { count: equipment }),
     bt(lang, "bot.stats.protocols",   { count: protocols }),
     bt(lang, "bot.stats.orders",      { count: orders }),
     "",
@@ -1844,82 +1821,42 @@ async function handleFind(chatId, query, user, lang) {
   const isAdmin    = user.role === "admin";
   const workspaces = await getWorkspaces(user);
   const where      = wsBotWhere(workspaces, isAdmin);
-  const match      = { contains: q };
 
-  const [reagents, consumables, equipment, orders] = await Promise.all([
+  const [reagentRows, orderRows] = await Promise.all([
     prisma.reagent.findMany({
-      where: {
-        deletedAt: null, ...where,
-        OR: [
-          { catalogNumber: match },
-          { supplierCatalogNumber: match },
-          { manufacturer: { name: match } },
-          { supplier: { name: match } },
-        ],
-      },
+      where: { deletedAt: null, ...where },
       select: {
-        nameRu: true, nameEn: true, catalogNumber: true, quantity: true, unit: true,
+        id: true, nameRu: true, nameEn: true, casNumber: true, formula: true, notes: true,
+        catalogNumber: true, supplierCatalogNumber: true,
+        quantity: true, unit: true, workspaceId: true,
         manufacturer: { select: { name: true } },
         supplier: { select: { name: true } },
+        workspace: { select: { id: true, nameRu: true, nameEn: true } },
+        batches: { select: { quantity: true, expiryDate: true }, orderBy: { expiryDate: "asc" } },
       },
-      take: 8,
-    }),
-    prisma.consumable.findMany({
-      where: {
-        deletedAt: null, ...where,
-        OR: [
-          { catalogNumber: match },
-          { supplierCatalogNumber: match },
-          { lotNumber: match },
-          { manufacturer: { name: match } },
-          { supplier: { name: match } },
-        ],
-      },
-      select: {
-        nameRu: true, nameEn: true, catalogNumber: true, quantity: true, unit: true,
-        manufacturer: { select: { name: true } },
-        supplier: { select: { name: true } },
-      },
-      take: 8,
-    }),
-    prisma.equipment.findMany({
-      where: {
-        deletedAt: null, ...where,
-        OR: [
-          { model: match },
-          { serialNumber: match },
-          { supplierCatalogNumber: match },
-          { manufacturer: { name: match } },
-          { supplier: { name: match } },
-        ],
-      },
-      select: {
-        nameRu: true, nameEn: true, model: true, serialNumber: true,
-        manufacturer: { select: { name: true } },
-        supplier: { select: { name: true } },
-      },
-      take: 8,
+      take: 500,
     }),
     prisma.orderItem.findMany({
-      where: {
-        status: "ACTIVE", ...where,
-        OR: [
-          { catalogNumber: match },
-          { supplierCatalogNumber: match },
-          { supplier: match },
-          { invoiceNumber: match },
-          { manufacturer: match },
-        ],
-      },
+      where: { status: "ACTIVE", ...where },
       select: {
         nameRu: true, nameEn: true, quantity: true, unit: true,
         supplier: true, invoiceNumber: true, catalogNumber: true,
       },
-      take: 8,
+      take: 200,
     }),
   ]);
 
-  const total = reagents.length + consumables.length + equipment.length + orders.length;
+  const reagents = reagentRows
+    .filter((r) => matchesQuery([
+      r.nameRu, r.nameEn, r.casNumber, r.formula, r.notes, r.catalogNumber, r.supplierCatalogNumber,
+      r.manufacturer?.name, r.supplier?.name,
+    ], q))
+    .slice(0, 8);
+  const orders = orderRows
+    .filter((o) => matchesQuery([o.nameRu, o.nameEn, o.supplier, o.invoiceNumber, o.catalogNumber], q))
+    .slice(0, 8);
+
+  const total = reagents.length + orders.length;
 
   if (total === 0) {
     await sendTelegramMessage(chatId, bt(lang, "bot.find.title", { query: q }) + "\n\n" + bt(lang, "bot.find.empty"));
@@ -1932,35 +1869,10 @@ async function handleFind(chatId, query, user, lang) {
   if (reagents.length > 0) {
     lines.push("\n" + bt(lang, "bot.find.reagents"));
     reagents.forEach((r) => {
-      lines.push(`\u2014 ${getName(r, lang)}: ${detail(
+      lines.push(`${reagentSearchLine(r, lang)}: ${detail(
         r.catalogNumber,
         r.manufacturer && r.manufacturer.name,
         r.supplier && r.supplier.name,
-        `${r.quantity} ${r.unit}`,
-      )}`);
-    });
-  }
-
-  if (consumables.length > 0) {
-    lines.push("\n" + bt(lang, "bot.find.consumables"));
-    consumables.forEach((c) => {
-      lines.push(`\u2014 ${getName(c, lang)}: ${detail(
-        c.catalogNumber,
-        c.manufacturer && c.manufacturer.name,
-        c.supplier && c.supplier.name,
-        `${c.quantity} ${c.unit}`,
-      )}`);
-    });
-  }
-
-  if (equipment.length > 0) {
-    lines.push("\n" + bt(lang, "bot.find.equipment"));
-    equipment.forEach((e) => {
-      lines.push(`\u2014 ${getName(e, lang)}: ${detail(
-        e.model,
-        e.serialNumber,
-        e.manufacturer && e.manufacturer.name,
-        e.supplier && e.supplier.name,
       )}`);
     });
   }

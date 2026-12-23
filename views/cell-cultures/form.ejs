@@ -1,0 +1,81 @@
+<%
+  const isEdit = item != null && item.id != null;
+  pageTitle = isEdit ? t('cellCultures.editTitle') : t('cellCultures.newTitle');
+  active = 'cell-cultures';
+  const action = isEdit ? `/cell-cultures/${item.id}` : '/cell-cultures';
+  function fmtDateInput(dt) {
+    if (!dt) return '';
+    const d = new Date(dt);
+    if (Number.isNaN(d.getTime())) return '';
+    return d.toISOString().slice(0, 10);
+  }
+%>
+<%- include('../layouts/top', { pageTitle, active }) %>
+
+<div style="margin-bottom:16px">
+  <a href="<%= isEdit ? '/cell-cultures/' + item.id : '/cell-cultures' %>" class="btn btn-ghost btn-sm">← <%= t('btn.back') %></a>
+</div>
+
+<% if (error) { %>
+  <div class="status-banner is-error" style="margin-bottom:16px;max-width:760px"><%= error %></div>
+<% } %>
+
+<form method="post" action="<%= action %>" class="form-card">
+  <p class="form-section-title"><%= t('cellCultures.section.main') %></p>
+
+  <div class="field-row">
+    <div class="field">
+      <label class="field-label"><%= t('cellCultures.field.location') %> *</label>
+      <select name="locationId" required>
+        <option value="">— <%= t('cellCultures.field.location') %> —</option>
+        <% locations.forEach(function(loc) { %>
+          <option value="<%= loc.id %>" <%= String(item?.locationId || '') === String(loc.id) ? 'selected' : '' %>>
+            <%= loc.label %>
+          </option>
+        <% }); %>
+      </select>
+    </div>
+    <div class="field">
+      <label class="field-label"><%= t('cellCultures.field.cell') %> *</label>
+      <input type="text" name="cell" required maxlength="100"
+             value="<%= item?.cell || '' %>" placeholder="<%= t('cellCultures.field.cellPlaceholder') %>">
+    </div>
+  </div>
+
+  <div class="field-row">
+    <div class="field">
+      <label class="field-label"><%= t('cellCultures.field.culture') %> *</label>
+      <input type="text" name="culture" required maxlength="200"
+             value="<%= item?.culture || '' %>" placeholder="<%= t('cellCultures.field.culturePlaceholder') %>">
+    </div>
+    <div class="field">
+      <label class="field-label"><%= t('cellCultures.field.passage') %> *</label>
+      <input type="text" name="passage" required maxlength="50"
+             value="<%= item?.passage || '' %>" placeholder="<%= t('cellCultures.field.passagePlaceholder') %>">
+    </div>
+  </div>
+
+  <div class="field-row">
+    <div class="field">
+      <label class="field-label"><%= t('cellCultures.field.frozenAt') %> *</label>
+      <input type="date" name="frozenAt" required value="<%= fmtDateInput(item?.frozenAt) %>">
+    </div>
+    <div class="field">
+      <label class="field-label"><%= t('cellCultures.field.suppliedAt') %></label>
+      <input type="date" name="suppliedAt" value="<%= fmtDateInput(item?.suppliedAt) %>">
+    </div>
+  </div>
+
+  <div class="field">
+    <label class="field-label"><%= t('cellCultures.field.sampleCount') %></label>
+    <input type="number" name="sampleCount" min="0" step="1"
+           value="<%= item?.sampleCount ?? '' %>" placeholder="1">
+  </div>
+
+  <div class="form-actions">
+    <a href="<%= isEdit ? '/cell-cultures/' + item.id : '/cell-cultures' %>" class="btn btn-ghost"><%= t('btn.cancel') %></a>
+    <button type="submit" class="btn btn-primary"><%= t('btn.save') %></button>
+  </div>
+</form>
+
+<%- include('../layouts/bottom') %>

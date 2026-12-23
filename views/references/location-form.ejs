@@ -151,11 +151,8 @@
       <div><%= t('references.location.usageReagents', { count: usage ? usage.reagents : 0 }) %>
         <% if (usage && usage.reagents > 0) { %> · <a href="/reagents?locationId=<%= item.id %>" class="link-subtle"><%= t('btn.view') %></a><% } %>
       </div>
-      <div><%= t('references.location.usageConsumables', { count: usage ? usage.consumables : 0 }) %>
-        <% if (usage && usage.consumables > 0) { %> · <a href="/consumables?locationId=<%= item.id %>" class="link-subtle"><%= t('btn.view') %></a><% } %>
-      </div>
-      <div><%= t('references.location.usageEquipment', { count: usage ? usage.equipment : 0 }) %>
-        <% if (usage && usage.equipment > 0) { %> · <a href="/equipment?locationId=<%= item.id %>" class="link-subtle"><%= t('btn.view') %></a><% } %>
+      <div><%= t('references.location.usageCellCultures', { count: usage ? usage.cellCultures : 0 }) %>
+        <% if (usage && usage.cellCultures > 0) { %> · <a href="/cell-cultures" class="link-subtle"><%= t('btn.view') %></a><% } %>
       </div>
     </div>
     <% if (canDelete) { %>

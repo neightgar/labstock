@@ -107,7 +107,7 @@
     <thead>
       <tr>
         <th class="col-check"><input type="checkbox" id="check-all" title="<%= t('orders.selectAll') %>"></th>
-        <th data-sort="nameRu"><%= t('orders.col.name') %></th>
+        <th data-sort="<%= currentLang === 'en' ? 'nameEn' : 'nameRu' %>"><%= t('orders.col.name') %></th>
         <th data-sort="status"><%= t('orders.col.status') %></th>
         <th data-sort="quantity"><%= t('orders.col.quantity') %></th>
         <th data-sort="unit"><%= t('orders.col.unit') %></th>
@@ -128,14 +128,16 @@
       <% var atts = (attachmentsByOrder && attachmentsByOrder[item.id]) || []; %>
       <% var isReceived = item.status === 'RECEIVED'; %>
       <% var editable = canEditWorkspace(item.workspaceId); %>
+      <% var primaryName = currentLang === 'en' ? (item.nameEn || item.nameRu) : item.nameRu; %>
+      <% var secondaryName = currentLang === 'en' ? item.nameRu : item.nameEn; %>
       <tr data-order-id="<%= item.id %>">
         <td class="col-check">
           <input type="checkbox" name="ids" value="<%= item.id %>" class="row-check" <%= editable ? '' : 'disabled' %>>
         </td>
         <td>
-          <div class="cell-name"><%= item.nameRu %></div>
-          <% if (item.nameEn && item.nameEn !== item.nameRu) { %>
-            <div class="cell-sub"><%= item.nameEn %></div>
+          <div class="cell-name"><%= primaryName %></div>
+          <% if (secondaryName && secondaryName !== primaryName) { %>
+            <div class="cell-sub"><%= secondaryName %></div>
           <% } %>
           <% if (item.comment) { %>
             <div class="cell-sub" title="<%= item.comment %>">💬 <%= item.comment.length > 60 ? item.comment.slice(0, 60) + '…' : item.comment %></div>

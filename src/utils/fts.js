@@ -26,32 +26,6 @@ async function initFts() {
     `);
 
     await prisma.$executeRawUnsafe(`
-      CREATE VIRTUAL TABLE IF NOT EXISTS consumables_fts USING fts5(
-        id UNINDEXED,
-        name_ru,
-        name_en,
-        notes,
-        content='consumables',
-        content_rowid='id',
-        tokenize='unicode61'
-      )
-    `);
-
-    await prisma.$executeRawUnsafe(`
-      CREATE VIRTUAL TABLE IF NOT EXISTS equipment_fts USING fts5(
-        id UNINDEXED,
-        name_ru,
-        name_en,
-        model,
-        serial_number,
-        notes,
-        content='equipment',
-        content_rowid='id',
-        tokenize='unicode61'
-      )
-    `);
-
-    await prisma.$executeRawUnsafe(`
       CREATE VIRTUAL TABLE IF NOT EXISTS protocols_fts USING fts5(
         id UNINDEXED,
         title_ru,
@@ -88,56 +62,6 @@ async function initFts() {
       END
     `);
 
-    // ── Triggers — Consumables ──────────────────────────
-
-    await prisma.$executeRawUnsafe(`
-      CREATE TRIGGER IF NOT EXISTS consumables_fts_insert AFTER INSERT ON consumables BEGIN
-        INSERT INTO consumables_fts(rowid, name_ru, name_en, notes)
-        VALUES (new.id, new.name_ru, new.name_en, new.notes);
-      END
-    `);
-
-    await prisma.$executeRawUnsafe(`
-      CREATE TRIGGER IF NOT EXISTS consumables_fts_delete AFTER DELETE ON consumables BEGIN
-        INSERT INTO consumables_fts(consumables_fts, rowid, name_ru, name_en, notes)
-        VALUES ('delete', old.id, old.name_ru, old.name_en, old.notes);
-      END
-    `);
-
-    await prisma.$executeRawUnsafe(`
-      CREATE TRIGGER IF NOT EXISTS consumables_fts_update AFTER UPDATE ON consumables BEGIN
-        INSERT INTO consumables_fts(consumables_fts, rowid, name_ru, name_en, notes)
-        VALUES ('delete', old.id, old.name_ru, old.name_en, old.notes);
-        INSERT INTO consumables_fts(rowid, name_ru, name_en, notes)
-        VALUES (new.id, new.name_ru, new.name_en, new.notes);
-      END
-    `);
-
-    // ── Triggers — Equipment ────────────────────────────
-
-    await prisma.$executeRawUnsafe(`
-      CREATE TRIGGER IF NOT EXISTS equipment_fts_insert AFTER INSERT ON equipment BEGIN
-        INSERT INTO equipment_fts(rowid, name_ru, name_en, model, serial_number, notes)
-        VALUES (new.id, new.name_ru, new.name_en, new.model, new.serial_number, new.notes);
-      END
-    `);
-
-    await prisma.$executeRawUnsafe(`
-      CREATE TRIGGER IF NOT EXISTS equipment_fts_delete AFTER DELETE ON equipment BEGIN
-        INSERT INTO equipment_fts(equipment_fts, rowid, name_ru, name_en, model, serial_number, notes)
-        VALUES ('delete', old.id, old.name_ru, old.name_en, old.model, old.serial_number, old.notes);
-      END
-    `);
-
-    await prisma.$executeRawUnsafe(`
-      CREATE TRIGGER IF NOT EXISTS equipment_fts_update AFTER UPDATE ON equipment BEGIN
-        INSERT INTO equipment_fts(equipment_fts, rowid, name_ru, name_en, model, serial_number, notes)
-        VALUES ('delete', old.id, old.name_ru, old.name_en, old.model, old.serial_number, old.notes);
-        INSERT INTO equipment_fts(rowid, name_ru, name_en, model, serial_number, notes)
-        VALUES (new.id, new.name_ru, new.name_en, new.model, new.serial_number, new.notes);
-      END
-    `);
-
     // ── Triggers — Protocols ────────────────────────────
 
     await prisma.$executeRawUnsafe(`
@@ -169,16 +93,6 @@ async function initFts() {
     await prisma.$executeRawUnsafe(`
       INSERT OR IGNORE INTO reagents_fts(rowid, name_ru, name_en, cas_number, formula, notes)
       SELECT id, name_ru, name_en, cas_number, formula, notes FROM reagents WHERE deleted_at IS NULL
-    `);
-
-    await prisma.$executeRawUnsafe(`
-      INSERT OR IGNORE INTO consumables_fts(rowid, name_ru, name_en, notes)
-      SELECT id, name_ru, name_en, notes FROM consumables WHERE deleted_at IS NULL
-    `);
-
-    await prisma.$executeRawUnsafe(`
-      INSERT OR IGNORE INTO equipment_fts(rowid, name_ru, name_en, model, serial_number, notes)
-      SELECT id, name_ru, name_en, model, serial_number, notes FROM equipment WHERE deleted_at IS NULL
     `);
 
     await prisma.$executeRawUnsafe(`

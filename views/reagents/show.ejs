@@ -1,10 +1,16 @@
 <%
-  pageTitle = item.nameRu;
+  const primaryName = currentLang === 'en' ? (item.nameEn || item.nameRu) : item.nameRu;
+  const secondaryName = currentLang === 'en' ? item.nameRu : item.nameEn;
+  pageTitle = primaryName;
   active    = 'reagents';
 
-  const now      = new Date();
-  const expired  = item.expiryDate && new Date(item.expiryDate) < now;
-  const expSoon  = !expired && item.expiryDate && new Date(item.expiryDate) < new Date(now.getTime() + 7*86400000);
+  const now       = new Date();
+  const soonLimit = new Date(now.getTime() + 7 * 86400000);
+  const batches   = Array.isArray(item.batches) ? item.batches : [];
+  const expired   = batches.some(function (b) { return Number(b.quantity) > 0 && b.expiryDate && new Date(b.expiryDate) < now; });
+  const expSoon   = batches.some(function (b) {
+    return Number(b.quantity) > 0 && b.expiryDate && new Date(b.expiryDate) >= now && new Date(b.expiryDate) < soonLimit;
+  });
   const lowStock = item.minQuantity != null && item.quantity <= item.minQuantity;
   const editable = canEditWorkspace(item.workspaceId);
 
@@ -21,7 +27,7 @@
   <span class="breadcrumb-sep">›</span>
   <a href="/reagents"><%= t('nav.reagents') %></a>
   <span class="breadcrumb-sep">›</span>
-  <span><%= item.nameRu %></span>
+  <span><%= primaryName %></span>
 </nav>
 
 <!-- Alert banners -->
@@ -44,9 +50,9 @@
 <div class="detail-card">
   <div class="detail-header">
     <div>
-      <div class="detail-title"><%= item.nameRu %></div>
-      <% if (item.nameEn && item.nameEn !== item.nameRu) { %>
-        <div class="detail-subtitle"><%= item.nameEn %></div>
+      <div class="detail-title"><%= primaryName %></div>
+      <% if (secondaryName && secondaryName !== primaryName) { %>
+        <div class="detail-subtitle"><%= secondaryName %></div>
       <% } %>
     </div>
     <div class="detail-actions">
@@ -117,16 +123,6 @@
         <%= locationPath || (item.location ? (currentLang === 'ru' ? item.location.nameRu : item.location.nameEn) : '—') %>
       </span>
     </div>
-    <div class="detail-field">
-      <span class="detail-label"><%= t('reagents.field.expiryDate') %></span>
-      <span class="detail-value <%= expired ? 'text-danger' : expSoon ? 'text-warn' : '' %>">
-        <%= fmtDate(item.expiryDate) || '—' %>
-      </span>
-    </div>
-    <div class="detail-field">
-      <span class="detail-label"><%= t('reagents.field.receivedDate') %></span>
-      <span class="detail-value"><%= fmtDate(item.receivedDate) || '—' %></span>
-    </div>
     <% if (item.notes) { %>
     <div class="detail-field" style="grid-column:1/-1">
       <span class="detail-label"><%= t('reagents.field.notes') %></span>
@@ -138,6 +134,40 @@
       <span class="detail-value"><%= item.creator?.displayName || '—' %></span>
     </div>
   </div>
+</div>
+
+<!-- Batches by expiry date -->
+<div class="detail-card" style="margin-top:12px">
+  <div class="detail-section-title"><%= t('reagents.batch.title') %></div>
+  <div class="detail-section-sub"><%= t('reagents.batch.totalHint') %></div>
+  <% if (batches.length === 0) { %>
+    <p class="empty-text" style="text-align:left;padding:8px 0;margin:0"><%= t('reagents.batch.empty') %></p>
+  <% } else { %>
+    <table class="data-table" style="margin-top:8px">
+      <thead>
+        <tr>
+          <th><%= t('reagents.batch.quantity') %></th>
+          <th><%= t('reagents.batch.expiryDate') %></th>
+          <th><%= t('reagents.batch.receivedDate') %></th>
+        </tr>
+      </thead>
+      <tbody>
+        <% batches.forEach(function(batch) {
+          const bExpired = Number(batch.quantity) > 0 && batch.expiryDate && new Date(batch.expiryDate) < now;
+          const bSoon = Number(batch.quantity) > 0 && batch.expiryDate &&
+            new Date(batch.expiryDate) >= now && new Date(batch.expiryDate) < soonLimit;
+        %>
+        <tr class="<%= bExpired ? 'row-danger' : '' %>">
+          <td><strong><%= batch.quantity %></strong> <%= item.unit %></td>
+          <td class="<%= bExpired ? 'text-danger' : bSoon ? 'text-warn' : '' %>">
+            <%= fmtDate(batch.expiryDate) || '—' %>
+          </td>
+          <td><%= fmtDate(batch.receivedDate) || '—' %></td>
+        </tr>
+        <% }); %>
+      </tbody>
+    </table>
+  <% } %>
 </div>
 
 <!-- Attachments -->

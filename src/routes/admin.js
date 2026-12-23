@@ -35,8 +35,7 @@ async function loadAdminData() {
           select: {
             members:     true,
             reagents:    true,
-            consumables: true,
-            equipment:   true,
+            cellCultures: true,
             protocols:   true,
             orderItems:  true,
           },

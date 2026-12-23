@@ -36,10 +36,38 @@ function buildPayload(body, { partial = false } = {}) {
       d[f] = body[f]?.toString().trim() || null;
   }
 
+  const hasBatches = Object.prototype.hasOwnProperty.call(body, "batches");
+  if (hasBatches) {
+    if (!Array.isArray(body.batches))
+      return { error: { code: "VALIDATION_ERROR", message: "batches must be an array" } };
+    const rows = [];
+    for (const b of body.batches) {
+      if (!b || typeof b !== "object")
+        return { error: { code: "VALIDATION_ERROR", message: "each batch must be an object" } };
+      const q = Number(b.quantity);
+      if (!Number.isFinite(q) || q < 0)
+        return { error: { code: "VALIDATION_ERROR", message: "batch quantity must be a non-negative number" } };
+      const expiryDate = b.expiryDate ? new Date(b.expiryDate) : null;
+      if (b.expiryDate && Number.isNaN(expiryDate.getTime()))
+        return { error: { code: "VALIDATION_ERROR", message: "batch expiryDate is invalid" } };
+      const receivedDate = b.receivedDate ? new Date(b.receivedDate) : null;
+      if (b.receivedDate && Number.isNaN(receivedDate.getTime()))
+        return { error: { code: "VALIDATION_ERROR", message: "batch receivedDate is invalid" } };
+      rows.push({ quantity: q, expiryDate, receivedDate });
+    }
+    if (rows.length === 0)
+      return { error: { code: "VALIDATION_ERROR", message: "batches must contain at least one item" } };
+    d.batches = rows;
+  }
+
   if (!partial || Object.prototype.hasOwnProperty.call(body, "quantity")) {
-    const q = Number(body.quantity);
-    if (isNaN(q)) return { error: { code: "VALIDATION_ERROR", message: "quantity must be a number" } };
-    d.quantity = q;
+    if (body.quantity != null && body.quantity !== "") {
+      const q = Number(body.quantity);
+      if (isNaN(q)) return { error: { code: "VALIDATION_ERROR", message: "quantity must be a number" } };
+      d.quantity = q;
+    } else if (!partial && !hasBatches) {
+      return { error: { code: "VALIDATION_ERROR", message: "quantity or batches is required" } };
+    }
   }
   if (!partial || Object.prototype.hasOwnProperty.call(body, "unit")) {
     if (typeof body.unit !== "string" || !body.unit.trim())
@@ -176,11 +204,20 @@ router.get("/:id", async (req, res, next) => {
  *         application/json:
  *           schema:
  *             type: object
- *             required: [nameRu, nameEn, quantity, unit]
+ *             required: [nameRu, nameEn, unit]
  *             properties:
  *               nameRu:         { type: string }
  *               nameEn:         { type: string }
- *               quantity:       { type: number }
+ *               quantity:       { type: number, description: Legacy single-batch quantity; ignored when batches is provided }
+ *               batches:
+ *                 type: array
+ *                 description: Stock batches by expiry date; total quantity is the sum of batches
+ *                 items:
+ *                   type: object
+ *                   properties:
+ *                     quantity:     { type: number }
+ *                     expiryDate:   { type: string, format: date }
+ *                     receivedDate: { type: string, format: date }
  *               unit:           { type: string, description: Accounting unit code (e.g. мл, г, фл) }
  *               packSize:       { type: number, description: Reference amount in one consumer package }
  *               packUnit:       { type: string, description: Unit of packSize (e.g. мл) }

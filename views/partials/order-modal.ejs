@@ -4,8 +4,6 @@
   "search.placeholder":       "<%= t('search.placeholder').replace(/"/g,'&quot;') %>",
   "search.noResults":         "<%= t('search.noResults').replace(/"/g,'&quot;') %>",
   "search.category.reagents":    "<%= t('search.category.reagents').replace(/"/g,'&quot;') %>",
-  "search.category.consumables": "<%= t('search.category.consumables').replace(/"/g,'&quot;') %>",
-  "search.category.equipment":   "<%= t('search.category.equipment').replace(/"/g,'&quot;') %>",
   "search.category.protocols":   "<%= t('search.category.protocols').replace(/"/g,'&quot;') %>",
   "confirm.delete":           "<%= t('confirm.delete').replace(/"/g,'&quot;') %>",
   "feedback.saved":           "<%= t('feedback.saved').replace(/"/g,'&quot;') %>",
@@ -428,10 +426,14 @@
     // 6: supplier, 7: catalog, 8: invoice, 9: delivery, 10: notify,
     // 11: addedBy, 12: date, [13: workspace], last: actions
 
+    var isEn = '<%= currentLang %>' === 'en';
+    var primary = isEn ? (item.nameEn || item.nameRu) : item.nameRu;
+    var secondary = isEn ? item.nameRu : item.nameEn;
+
     cells[1].innerHTML =
-      '<div class="cell-name">' + esc(item.nameRu) + '</div>' +
-      (item.nameEn && item.nameEn !== item.nameRu
-        ? '<div class="cell-sub">' + esc(item.nameEn) + '</div>'
+      '<div class="cell-name">' + esc(primary) + '</div>' +
+      (secondary && secondary !== primary
+        ? '<div class="cell-sub">' + esc(secondary) + '</div>'
         : '') +
       (item.comment
         ? '<div class="cell-sub" title="' + escAttr(item.comment) + '">💬 ' + esc(shortText(item.comment, 60)) + '</div>'

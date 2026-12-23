@@ -94,7 +94,7 @@
               <input type="checkbox" name="workspaceIds" value="<%= ws.id %>"
                      <%= (userWorkspaceIds || []).includes(ws.id) ? 'checked' : '' %>
                      style="accent-color:var(--accent)">
-              <span><%= ws.nameRu %></span>
+              <span><%= currentLang === 'en' ? (ws.nameEn || ws.nameRu) : ws.nameRu %></span>
               <span style="color:var(--text-muted);font-size:0.8rem">/ <%= ws.nameEn %></span>
             </label>
           <% }); %>

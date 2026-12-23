@@ -66,10 +66,8 @@ async function updateUnit(id, body = {}) {
     : await prisma.$transaction(async (tx) => {
         // Keep stored unit codes in sync when a unit is renamed.
         await tx.reagent.updateMany({ where: { unit: existing.code }, data: { unit: code } });
-        await tx.consumable.updateMany({ where: { unit: existing.code }, data: { unit: code } });
         await tx.orderItem.updateMany({ where: { unit: existing.code }, data: { unit: code } });
         await tx.reagent.updateMany({ where: { packUnit: existing.code }, data: { packUnit: code } });
-        await tx.consumable.updateMany({ where: { packUnit: existing.code }, data: { packUnit: code } });
         return tx.unit.update({ where: { id }, data, select: UNIT_SELECT });
       });
 
@@ -80,14 +78,12 @@ async function deleteUnit(id) {
   const existing = await prisma.unit.findUnique({ where: { id } });
   if (!existing) return { ok: false, error: "not_found" };
 
-  const [r, c, o, rp, cp] = await Promise.all([
+  const [r, o, rp] = await Promise.all([
     prisma.reagent.count({ where: { unit: existing.code } }),
-    prisma.consumable.count({ where: { unit: existing.code } }),
     prisma.orderItem.count({ where: { unit: existing.code } }),
     prisma.reagent.count({ where: { packUnit: existing.code } }),
-    prisma.consumable.count({ where: { packUnit: existing.code } }),
   ]);
-  if (r + c + o + rp + cp > 0) return { ok: false, error: "in_use" };
+  if (r + o + rp > 0) return { ok: false, error: "in_use" };
 
   await prisma.unit.delete({ where: { id } });
   return { ok: true, unit: existing };

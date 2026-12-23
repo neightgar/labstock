@@ -1933,6 +1933,44 @@ textarea.form-input { resize: vertical; min-height: 64px; }
 .ProseMirror table { border-collapse: collapse; width: 100%; margin-bottom: 12px; }
 .ProseMirror td, .ProseMirror th { border: 1px solid var(--border); padding: 6px 10px; }
 
+/* ── Reagent batches / cell bank ────────────────────────── */
+.batch-total-box {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 9px 12px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  font-size: 1rem;
+  color: var(--text);
+}
+.batch-total-box strong { font-size: 1.15rem; }
+.batch-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.batch-head,
+.batch-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr auto;
+  gap: 8px;
+  align-items: center;
+}
+.batch-head {
+  font-size: 0.73rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+}
+.batch-rows { display: flex; flex-direction: column; gap: 8px; }
+.batch-row .form-input { width: 100%; min-width: 0; }
+.batch-remove { color: var(--text-muted); }
+.detail-section-sub { font-size: 0.8rem; color: var(--text-muted); margin-top: 4px; }
+
 /* ── Responsive — Tablet ────────────────────────────────── */
 @media (max-width: 768px) {
   :root { --sidebar-w: 236px; }
@@ -1971,6 +2009,10 @@ textarea.form-input { resize: vertical; min-height: 64px; }
 
   .form-row { grid-template-columns: 1fr; }
   .field-row { grid-template-columns: 1fr; }
+
+  .batch-head { display: none; }
+  .batch-row { grid-template-columns: 1fr 1fr; }
+  .batch-row .batch-remove { grid-column: 1 / -1; justify-self: end; }
 
   .data-table-wrap {
     overflow-x: auto;

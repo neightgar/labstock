@@ -1,0 +1,117 @@
+<%
+  pageTitle = t('cellCultures.title');
+  pageSubtitle = t('cellCultures.subtitle');
+  active = 'cell-cultures';
+  const showWsCol = currentUser && !currentUser.activeWorkspaceId;
+  function wsLabel(ws) { return ws ? (currentLang === 'en' ? (ws.nameEn || ws.nameRu) : ws.nameRu) : ''; }
+  function wsColor(id) { return 'ws-c' + ((((id || 1) - 1) % 8) + 1); }
+  function fmtDate(dt) {
+    if (!dt) return '—';
+    return new Date(dt).toLocaleDateString(currentLang === 'ru' ? 'ru-RU' : 'en-GB');
+  }
+  function qs(overrides) {
+    const p = Object.assign({}, query, overrides);
+    return Object.entries(p).filter(([, v]) => v !== '' && v != null)
+      .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&');
+  }
+%>
+<%- include('../layouts/top', { pageTitle, active }) %>
+
+<div class="page-toolbar">
+  <form class="toolbar-filters" method="get" action="/cell-cultures">
+    <input class="search-input" type="text" name="search"
+           placeholder="<%= t('btn.search') %>" value="<%= query.search || '' %>">
+    <input type="hidden" name="sort" value="<%= query.sort || '' %>">
+    <input type="hidden" name="dir" value="<%= query.dir || '' %>">
+    <% if (query.search) { %><a href="/cell-cultures" class="btn btn-ghost btn-sm"><%= t('btn.reset') %></a><% } %>
+  </form>
+  <div class="toolbar-actions">
+    <a href="/cell-cultures/new" class="btn btn-primary btn-sm">+ <%= t('btn.add') %></a>
+  </div>
+</div>
+
+<div class="data-table-wrap">
+  <% if (items.length === 0) { %>
+    <div class="empty-state">
+      <div class="empty-state-title"><%= t('cellCultures.empty') %></div>
+      <% if (!query.search) { %>
+        <a href="/cell-cultures/new" class="btn btn-primary btn-sm"><%= t('cellCultures.addFirst') %></a>
+      <% } %>
+    </div>
+  <% } else { %>
+  <table class="data-table">
+    <thead>
+      <tr>
+        <th data-sort="culture"><%= t('cellCultures.col.culture') %></th>
+        <th data-sort="cell"><%= t('cellCultures.col.cell') %></th>
+        <th data-sort="location"><%= t('cellCultures.col.location') %></th>
+        <th data-sort="passage"><%= t('cellCultures.col.passage') %></th>
+        <th data-sort="frozenAt"><%= t('cellCultures.col.frozenAt') %></th>
+        <th data-sort="sampleCount"><%= t('cellCultures.col.sampleCount') %></th>
+        <th data-sort="suppliedAt"><%= t('cellCultures.col.suppliedAt') %></th>
+        <% if (showWsCol) { %><th><%= t('admin.workspace.col') %></th><% } %>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>
+      <% items.forEach(function(item) {
+        const editable = canEditWorkspace(item.workspaceId);
+        const loc = item.location;
+        const locLabel = loc
+          ? (currentLang === 'en' ? (loc.nameEn || loc.nameRu) : loc.nameRu) + (loc.code ? ` (${loc.code})` : '')
+          : '—';
+      %>
+      <tr>
+        <td><div class="cell-name"><%= item.culture %></div></td>
+        <td class="cell-mono"><%= item.cell %></td>
+        <td><%= locLabel %></td>
+        <td class="cell-mono"><%= item.passage %></td>
+        <td class="cell-mono"><%= fmtDate(item.frozenAt) %></td>
+        <td class="cell-mono"><%= item.sampleCount ?? '—' %></td>
+        <td class="cell-mono"><%= fmtDate(item.suppliedAt) %></td>
+        <% if (showWsCol) { %>
+        <td><% if (item.workspace) { %><span class="ws-badge <%= wsColor(item.workspace.id) %>"><%= wsLabel(item.workspace) %></span><% } else { %>—<% } %></td>
+        <% } %>
+        <td>
+          <div class="table-actions">
+            <a href="/cell-cultures/<%= item.id %>" class="med-action" title="<%= t('btn.view') %>">👁</a>
+            <% if (editable) { %>
+            <a href="/cell-cultures/<%= item.id %>/edit" class="med-action" title="<%= t('btn.edit') %>">✎</a>
+            <form method="post" action="/cell-cultures/<%= item.id %>/delete"
+                  onsubmit="return confirm('<%= t('confirm.delete') %>')" style="display:inline">
+              <button type="submit" class="med-action danger" title="<%= t('btn.delete') %>">🗑</button>
+            </form>
+            <% } %>
+          </div>
+        </td>
+      </tr>
+      <% }); %>
+    </tbody>
+  </table>
+  <% } %>
+</div>
+
+<% if (pages > 1) { %>
+<div class="pagination">
+  <% if (page > 1) { %>
+    <a class="pag-btn" href="/cell-cultures?<%= qs({ page: page - 1 }) %>">←</a>
+  <% } else { %>
+    <span class="pag-btn is-disabled">←</span>
+  <% } %>
+  <% for (let p = 1; p <= pages; p++) {
+    if (p === 1 || p === pages || Math.abs(p - page) <= 1) { %>
+      <a class="pag-btn <%= p === page ? 'is-active' : '' %>" href="/cell-cultures?<%= qs({ page: p }) %>"><%= p %></a>
+    <% } else if (Math.abs(p - page) === 2) { %>
+      <span class="pag-btn is-disabled">…</span>
+    <% } %>
+  <% } %>
+  <% if (page < pages) { %>
+    <a class="pag-btn" href="/cell-cultures?<%= qs({ page: page + 1 }) %>">→</a>
+  <% } else { %>
+    <span class="pag-btn is-disabled">→</span>
+  <% } %>
+  <span class="pag-info"><%= total %> <%= t('pagination.total') %></span>
+</div>
+<% } %>
+
+<%- include('../layouts/bottom') %>

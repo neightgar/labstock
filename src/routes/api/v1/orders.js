@@ -29,8 +29,8 @@ function buildPayload(body) {
   d.nameEn = body.nameEn.trim();
 
   const entityType = body.entityType;
-  if (!["reagent", "consumable", "manual"].includes(entityType))
-    return { error: { code: "VALIDATION_ERROR", message: "entityType must be reagent, consumable, or manual" } };
+  if (!["reagent", "manual"].includes(entityType))
+    return { error: { code: "VALIDATION_ERROR", message: "entityType must be reagent or manual" } };
   d.entityType = entityType;
 
   d.entityId = body.entityId ? parseInt(body.entityId) : null;
@@ -111,7 +111,7 @@ router.get("/", async (req, res, next) => {
  *               nameEn:        { type: string }
  *               entityType:
  *                 type: string
- *                 enum: [reagent, consumable, manual]
+ *                 enum: [reagent, manual]
  *               entityId:      { type: integer }
  *               quantity:      { type: integer, minimum: 1 }
  *               unit:          { type: string, description: Optional package/order unit; auto-filled from the linked item when omitted }

@@ -76,14 +76,11 @@ router.use(apiAuth);
 
 // ── Sub-routes ────────────────────────────────────────────
 router.use("/reagents",      require("./reagents"));
-router.use("/consumables",   require("./consumables"));
-router.use("/equipment",     require("./equipment"));
 router.use("/orders",        require("./orders"));
 router.use("/protocols",     require("./protocols"));
 router.use("/locations",     require("./references").locationsRouter);
 router.use("/manufacturers", require("./references").manufacturersRouter);
 router.use("/suppliers",     require("./references").suppliersRouter);
-router.use("/item-types",    require("./references").itemTypesRouter);
 router.use("/units",         require("./references").unitsRouter);
 router.use("/search",        require("./search"));
 

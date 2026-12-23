@@ -13,11 +13,8 @@ router.get("/", async (req, res, next) => {
 
     const results = await search(q, lang, req.user);
 
-    // Labels for the client-side dropdown
     const labels = {
       reagents:    t(lang, "search.category.reagents"),
-      consumables: t(lang, "search.category.consumables"),
-      equipment:   t(lang, "search.category.equipment"),
       protocols:   t(lang, "search.category.protocols"),
     };
 
@@ -30,8 +27,6 @@ router.get("/", async (req, res, next) => {
     // Graceful HTML fallback (if JS is disabled)
     const total =
       results.reagents.length +
-      results.consumables.length +
-      results.equipment.length +
       results.protocols.length;
 
     res.render("search", {

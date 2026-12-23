@@ -65,14 +65,16 @@
     </thead>
     <tbody>
       <% items.forEach(function(item) { %>
-      <% var editable = canEditWorkspace(item.workspaceId); %>
+      <% var editable = canEditWorkspace(item.workspaceId);
+         var primaryTitle = currentLang === 'en' ? (item.titleEn || item.titleRu) : item.titleRu;
+         var secondaryTitle = currentLang === 'en' ? item.titleRu : item.titleEn; %>
       <tr>
         <td>
           <div class="cell-name">
-            <a href="/protocols/<%= item.id %>" class="link-subtle"><%= item.titleRu %></a>
+            <a href="/protocols/<%= item.id %>" class="link-subtle"><%= primaryTitle %></a>
           </div>
-          <% if (item.titleEn && item.titleEn !== item.titleRu) { %>
-            <div class="cell-sub"><%= item.titleEn %></div>
+          <% if (secondaryTitle && secondaryTitle !== primaryTitle) { %>
+            <div class="cell-sub"><%= secondaryTitle %></div>
           <% } %>
         </td>
         <td>

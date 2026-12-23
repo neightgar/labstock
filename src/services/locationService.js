@@ -66,18 +66,13 @@ function decorateLocation(row, lang = "ru") {
 }
 
 async function getUsageMap() {
-  const [reagents, consumables, equipment] = await Promise.all([
+  const [reagents, cellCultures] = await Promise.all([
     prisma.reagent.groupBy({
       by: ["locationId"],
       where: { deletedAt: null, locationId: { not: null } },
       _count: { _all: true },
     }),
-    prisma.consumable.groupBy({
-      by: ["locationId"],
-      where: { deletedAt: null, locationId: { not: null } },
-      _count: { _all: true },
-    }),
-    prisma.equipment.groupBy({
+    prisma.cellCulture.groupBy({
       by: ["locationId"],
       where: { deletedAt: null, locationId: { not: null } },
       _count: { _all: true },
@@ -88,7 +83,7 @@ async function getUsageMap() {
   const add = (rows, key) => {
     for (const row of rows) {
       if (!row.locationId) continue;
-      const entry = map.get(row.locationId) || { total: 0, reagents: 0, consumables: 0, equipment: 0 };
+      const entry = map.get(row.locationId) || { total: 0, reagents: 0, cellCultures: 0 };
       const count = row._count?._all ?? 0;
       entry[key] = count;
       entry.total += count;
@@ -96,8 +91,7 @@ async function getUsageMap() {
     }
   };
   add(reagents, "reagents");
-  add(consumables, "consumables");
-  add(equipment, "equipment");
+  add(cellCultures, "cellCultures");
   return map;
 }
 
@@ -113,7 +107,7 @@ async function listDecorated(lang = "ru", { withUsage = false } = {}) {
   return rows.map((row) => {
     const loc = decorateLocation(row, lang);
     if (!usage) return loc;
-    const entry = usage.get(loc.id) || { total: 0, reagents: 0, consumables: 0, equipment: 0 };
+    const entry = usage.get(loc.id) || { total: 0, reagents: 0, cellCultures: 0 };
     return { ...loc, usageCount: entry.total, usage: entry };
   });
 }
@@ -289,12 +283,11 @@ async function updateLocation(id, body, user) {
 }
 
 async function getUsageForLocation(id) {
-  const [reagents, consumables, equipment] = await Promise.all([
+  const [reagents, cellCultures] = await Promise.all([
     prisma.reagent.count({ where: { locationId: Number(id), deletedAt: null } }),
-    prisma.consumable.count({ where: { locationId: Number(id), deletedAt: null } }),
-    prisma.equipment.count({ where: { locationId: Number(id), deletedAt: null } }),
+    prisma.cellCulture.count({ where: { locationId: Number(id), deletedAt: null } }),
   ]);
-  return { total: reagents + consumables + equipment, reagents, consumables, equipment };
+  return { total: reagents + cellCultures, reagents, cellCultures };
 }
 
 async function deleteLocation(id, user) {

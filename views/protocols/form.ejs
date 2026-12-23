@@ -73,29 +73,6 @@
     <div id="editor-en" class="quill-editor-box"></div>
   </div>
 
-  <!-- ── Materials block ───────────────────────────────── -->
-  <p class="form-section-title" style="margin-top:20px"><%= t('protocols.section.materials') %></p>
-
-  <!-- Existing items JSON for JS to read — use enrichedItems (with entity names) if available -->
-  <script type="application/json" id="init-items-json"><%- JSON.stringify((typeof enrichedItems !== 'undefined' ? enrichedItems : (item?.items || [])).map(function(it) { return { entityType: it.entityType, entityId: it.entityId, nameRu: it.entity ? it.entity.nameRu : (it.nameRu || ''), nameEn: it.entity ? it.entity.nameEn : (it.nameEn || ''), quantityNeeded: it.quantityNeeded || '', unit: it.unit || '', notes: it.notes || '' }; })) %></script>
-  <input type="hidden" id="input-items-json" name="itemsJson" value="[]">
-
-  <!-- Search box -->
-  <div class="mat-search-row">
-    <input id="mat-search" type="text" class="form-input" style="max-width:320px"
-      placeholder="<%= t('protocols.materials.searchPlaceholder') %>">
-    <select id="mat-type" class="select-sm">
-      <option value="all"><%= t('protocols.materials.typeAll') %></option>
-      <option value="reagent"><%= t('protocols.materials.typeReagent') %></option>
-      <option value="consumable"><%= t('protocols.materials.typeConsumable') %></option>
-      <option value="equipment"><%= t('protocols.materials.typeEquipment') %></option>
-    </select>
-  </div>
-  <div id="mat-results" class="mat-results-dropdown"></div>
-
-  <!-- Added items -->
-  <div id="materials-list" class="materials-list"></div>
-
   <!-- ── Actions ───────────────────────────────────────── -->
   <div class="form-actions" style="margin-top:20px">
     <a href="<%= isEdit ? '/protocols/' + item.id : '/protocols' %>" class="btn btn-ghost"><%= t('btn.cancel') %></a>

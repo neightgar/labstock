@@ -1,5 +1,7 @@
 <%
-  pageTitle = 'v' + snapshot.version + ': ' + snapshot.titleRu;
+  const snapPrimary = currentLang === 'en' ? (snapshot.titleEn || snapshot.titleRu) : snapshot.titleRu;
+  const snapSecondary = currentLang === 'en' ? snapshot.titleRu : snapshot.titleEn;
+  pageTitle = 'v' + snapshot.version + ': ' + snapPrimary;
   active    = 'protocols';
   const lang = currentLang;
 %>
@@ -15,9 +17,9 @@
 <div class="detail-card">
   <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap">
     <div>
-      <div class="detail-title"><%= snapshot.titleRu %></div>
-      <% if (snapshot.titleEn && snapshot.titleEn !== snapshot.titleRu) { %>
-        <div class="detail-subtitle"><%= snapshot.titleEn %></div>
+      <div class="detail-title"><%= snapPrimary %></div>
+      <% if (snapSecondary && snapSecondary !== snapPrimary) { %>
+        <div class="detail-subtitle"><%= snapSecondary %></div>
       <% } %>
       <div style="margin-top:6px;font-size:0.8rem;color:var(--text-muted)">
         v<%= snapshot.version %> · <%= snapshot.changer?.displayName || '—' %>

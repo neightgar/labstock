@@ -1,5 +1,6 @@
 <%
-  pageTitle = t('protocols.versions') + ': ' + protocol.titleRu;
+  const protocolTitle = currentLang === 'en' ? (protocol.titleEn || protocol.titleRu) : protocol.titleRu;
+  pageTitle = t('protocols.versions') + ': ' + protocolTitle;
   active    = 'protocols';
 %>
 <%- include('../layouts/top', { pageTitle, active }) %>
@@ -7,7 +8,7 @@
 <div style="margin-bottom:16px;display:flex;align-items:center;gap:12px">
   <a href="/protocols/<%= protocol.id %>" class="btn btn-ghost btn-sm">← <%= t('btn.back') %></a>
   <h2 style="font-size:1rem;font-weight:600;color:var(--text);margin:0">
-    <%= t('protocols.versions') %>: <%= protocol.titleRu %>
+    <%= t('protocols.versions') %>: <%= protocolTitle %>
   </h2>
 </div>
 
@@ -35,9 +36,11 @@
           <% } %>
         </td>
         <td>
-          <div class="cell-name"><%= v.titleRu %></div>
-          <% if (v.titleEn && v.titleEn !== v.titleRu) { %>
-            <div class="cell-sub"><%= v.titleEn %></div>
+          <% const vPrimary = currentLang === 'en' ? (v.titleEn || v.titleRu) : v.titleRu; %>
+          <% const vSecondary = currentLang === 'en' ? v.titleRu : v.titleEn; %>
+          <div class="cell-name"><%= vPrimary %></div>
+          <% if (vSecondary && vSecondary !== vPrimary) { %>
+            <div class="cell-sub"><%= vSecondary %></div>
           <% } %>
         </td>
         <td><%= v.changer?.displayName || '—' %></td>

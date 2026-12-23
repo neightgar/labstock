@@ -25,57 +25,41 @@ router.get("/", async (req, res, next) => {
     const wsOrderWhere = (wsId !== null) ? { workspaceId: wsId } : {};
 
     // ── Counts ─────────────────────────────────────────
-    const [reagentCount, consumableCount, equipmentCount, orderCount, protocolCount] =
+    const [reagentCount, cellCultureCount, orderCount, protocolCount] =
       await Promise.all([
         prisma.reagent.count({ where: wsCountWhere }),
-        prisma.consumable.count({ where: wsCountWhere }),
-        prisma.equipment.count({ where: { deletedAt: null, ...wsOrderWhere } }),
+        prisma.cellCulture.count({ where: wsCountWhere }),
         prisma.orderItem.count({ where: { ...wsOrderWhere, status: "ACTIVE" } }),
         prisma.protocol.count({ where: wsCountWhere }),
       ]);
 
-    // ── Low stock items (quantity <= min_quantity) ──────
+    // ── Low stock reagents (quantity <= min_quantity) ───
     const lowStockItems = await prisma.$queryRawUnsafe(`
       SELECT id, name_ru, name_en, quantity, min_quantity, workspace_id, 'reagent' AS entity_type
       FROM reagents
       WHERE deleted_at IS NULL AND min_quantity IS NOT NULL AND quantity <= min_quantity ${wsFilter}
-      UNION ALL
-      SELECT id, name_ru, name_en, quantity, min_quantity, workspace_id, 'consumable' AS entity_type
-      FROM consumables
-      WHERE deleted_at IS NULL AND min_quantity IS NOT NULL AND quantity <= min_quantity ${wsFilter}
       ORDER BY name_ru
       LIMIT 50
-    `, ...(wsId !== null ? [wsId, wsId] : []));
+    `, ...(wsId !== null ? [wsId] : []));
 
-    // ── Expired items (expiryDate < today) ──────────────
+    // ── Expired reagents (expiryDate < now) ────────────
     const expiredItems = await prisma.$queryRawUnsafe(`
       SELECT id, name_ru, name_en, expiry_date, workspace_id, 'reagent' AS entity_type
       FROM reagents
       WHERE deleted_at IS NULL AND expiry_date IS NOT NULL AND expiry_date < ? ${wsFilter}
-      UNION ALL
-      SELECT id, name_ru, name_en, expiry_date, workspace_id, 'consumable' AS entity_type
-      FROM consumables
-      WHERE deleted_at IS NULL AND expiry_date IS NOT NULL AND expiry_date < ? ${wsFilter}
       ORDER BY expiry_date
       LIMIT 50
-    `, ...(wsId !== null ? [nowMs, wsId, nowMs, wsId] : [nowMs, nowMs]));
+    `, ...(wsId !== null ? [nowMs, wsId] : [nowMs]));
 
-    // ── Expiring soon (today <= expiryDate <= +30 days) ─
+    // ── Expiring soon (now <= expiryDate <= +30 days) ──
     const expiringSoonItems = await prisma.$queryRawUnsafe(`
       SELECT id, name_ru, name_en, expiry_date, workspace_id, 'reagent' AS entity_type
       FROM reagents
       WHERE deleted_at IS NULL AND expiry_date IS NOT NULL
         AND expiry_date >= ? AND expiry_date <= ? ${wsFilter}
-      UNION ALL
-      SELECT id, name_ru, name_en, expiry_date, workspace_id, 'consumable' AS entity_type
-      FROM consumables
-      WHERE deleted_at IS NULL AND expiry_date IS NOT NULL
-        AND expiry_date >= ? AND expiry_date <= ? ${wsFilter}
       ORDER BY expiry_date
       LIMIT 50
-    `, ...(wsId !== null
-      ? [nowMs, soonLimitMs, wsId, nowMs, soonLimitMs, wsId]
-      : [nowMs, soonLimitMs, nowMs, soonLimitMs]));
+    `, ...(wsId !== null ? [nowMs, soonLimitMs, wsId] : [nowMs, soonLimitMs]));
 
     // Workspace map for admin "all data" view
     const allWorkspaces = await prisma.workspace.findMany({ orderBy: { id: "asc" } });
@@ -94,8 +78,7 @@ router.get("/", async (req, res, next) => {
 
     res.render("dashboard", {
       reagentCount,
-      consumableCount,
-      equipmentCount,
+      cellCultureCount,
       orderCount,
       protocolCount,
       lowStockItems:     normalize(lowStockItems),

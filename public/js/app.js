@@ -238,13 +238,11 @@
     var total = 0;
 
     var categoryMap = {
-      reagents:    { label: data._labels && data._labels.reagents    || 'Reagents',    icon: '🧪' },
-      consumables: { label: data._labels && data._labels.consumables || 'Consumables', icon: '📦' },
-      equipment:   { label: data._labels && data._labels.equipment   || 'Equipment',   icon: '⚙️' },
-      protocols:   { label: data._labels && data._labels.protocols   || 'Protocols',   icon: '📄' },
+      reagents:  { label: data._labels && data._labels.reagents  || 'Reagents',  icon: '🧪' },
+      protocols: { label: data._labels && data._labels.protocols || 'Protocols', icon: '📄' },
     };
 
-    ['reagents', 'consumables', 'equipment', 'protocols'].forEach(function (cat) {
+    ['reagents', 'protocols'].forEach(function (cat) {
       var items = data[cat];
       if (!items || !items.length) return;
       total += items.length;
@@ -252,10 +250,13 @@
       var catInfo = categoryMap[cat];
       html += '<div class="search-group-title">' + catInfo.label + '</div>';
 
+      var isEn = document.documentElement.lang === 'en';
       items.slice(0, 5).forEach(function (item) {
         var href = '/' + cat + '/' + item.id;
-        var name = item.nameRu || item.titleRu || item.name || '';
-        var sub  = item.nameEn || item.titleEn || item.casNumber || item.model || '';
+        var ru = item.nameRu || item.titleRu || item.name || '';
+        var en = item.nameEn || item.titleEn || '';
+        var name = isEn ? (en || ru) : ru;
+        var sub  = isEn ? ru : (en || item.casNumber || '');
         html += '<div class="search-item" data-href="' + href + '" onclick="window.location.href=\'' + href + '\'">'
           + '<span class="search-item-name">' + escHtml(name) + '</span>'
           + (sub ? '<span class="search-item-sub">' + escHtml(sub) + '</span>' : '')

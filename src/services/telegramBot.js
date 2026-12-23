@@ -4,6 +4,8 @@ const { sendTelegramMessage } = require("./telegram");
 const { getSetting, setSetting } = require("./settings");
 const { bt } = require("./botI18n");
 const reagentSvc = require("./reagentService");
+const cellCultureSvc = require("./cellCultureService");
+const locationSvc = require("./locationService");
 const { parseChange, applyChange, normalizeUnit } = require("../utils/unitConverter");
 const { logAudit } = require("../middleware/audit");
 const { itemLink, pageLink } = require("../utils/appUrl");
@@ -541,7 +543,8 @@ async function handleJoinStep(chatId, text, state, message) {
 
 // ── Shared formatting helpers ─────────────────────────────
 
-function typeLabel(_entityType, lang) {
+function typeLabel(entityType, lang) {
+  if (entityType === "cellCulture") return bt(lang, "bot.type.cellCulture");
   return bt(lang, "bot.type.reagent");
 }
 
@@ -557,11 +560,11 @@ function searchUrl(query) {
   return base ? `${base}?q=${encodeURIComponent(query)}` : "";
 }
 
-/** Label shown in parentheses: "reagent" or "reagent · workspace" for admins. */
-function editTypeLabel(item, lang, showWorkspace = false) {
-  const type = typeLabel(item.entityType, lang);
-  if (!showWorkspace || !item.workspace) return type;
-  return `${type} · ${wsName(item.workspace, lang)}`;
+/** Workspace suffix for edit prompts: " (Workspace)" for admins, "" for users. */
+function editWorkspaceSuffix(item, lang, showWorkspace = false) {
+  if (!showWorkspace) return "";
+  const ws = item.workspace ? wsName(item.workspace, lang) : (item.workspaceId ? `#${item.workspaceId}` : "");
+  return ws ? ` (${ws})` : "";
 }
 
 /** Template params for the "current state" prompt. */
@@ -569,7 +572,7 @@ function stateParams(item, lang, { showWorkspace = false } = {}) {
   const mode = item.trackingMode === "PACKAGE" ? "PACKAGE" : "CONTENT";
   return {
     name: getName(item, lang),
-    type: editTypeLabel(item, lang, showWorkspace),
+    ws:   editWorkspaceSuffix(item, lang, showWorkspace),
     qty:  item.quantity,
     unit: item.unit,
     mode: bt(lang, `reagents.mode.${mode}`),
@@ -701,7 +704,7 @@ async function handleEditStep(chatId, text, user, lang) {
     sess.step = "select";
     const lines = [bt(lang, "bot.edit.multipleFound")];
     candidates.forEach((c, i) => {
-      lines.push(`${i + 1}. ${getName(c, lang)} — ${c.quantity} ${c.unit} (${editTypeLabel(c, lang, showWorkspace)})`);
+      lines.push(`${i + 1}. ${getName(c, lang)} — ${c.quantity} ${c.unit}${editWorkspaceSuffix(c, lang, showWorkspace)}`);
     });
     lines.push(bt(lang, "bot.edit.enterNumber"));
     await sendTelegramMessage(chatId, lines.join("\n"));
@@ -855,7 +858,7 @@ const SALT_ROUNDS      = process.env.NODE_ENV === "production" ? 12 : 10;
 const MENU_TIMEOUT_MS  = 10 * 60 * 1000;
 
 const MENU_LABELS = [
-  "join", "search", "add", "addReagent", "edit",
+  "join", "search", "add", "addReagent", "addCellCulture", "edit",
   "orders", "ordersActive", "ordersNew", "stats", "users",
   "usersList", "usersAdd", "usersDelete", "usersRoleUser", "usersRoleAdmin",
   "help", "back", "hide",
@@ -903,6 +906,7 @@ function mainKeyboard(lang, isAdmin) {
 function addKeyboard(lang) {
   return replyKeyboard([
     [bt(lang, "bot.menu.addReagent")],
+    [bt(lang, "bot.menu.addCellCulture")],
     [bt(lang, "bot.menu.back")],
   ]);
 }
@@ -973,13 +977,71 @@ function workspacesLine(workspaces, lang) {
   return lines.join("\n");
 }
 
-// ── /add wizard (reagent / consumable) ────────────────────
+// ── /add wizard (reagent / cell culture) ──────────────────
 
-async function startAdd(chatId, lang) {
-  setMenuState(chatId, lang, "add_name", {});
-  await sendTelegramMessage(chatId, bt(lang, "bot.menu.addAskName", {
-    type: typeLabel("reagent", lang),
-  }), { reply_markup: addKeyboard(lang) });
+function parseBotDate(raw) {
+  const s = String(raw || "").trim();
+  if (!s) return null;
+
+  let year, month, day;
+  let match = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (match) {
+    year = Number(match[1]);
+    month = Number(match[2]);
+    day = Number(match[3]);
+  } else {
+    match = s.match(/^(\d{1,2})[./](\d{1,2})[./](\d{4})$/);
+    if (!match) return null;
+    day = Number(match[1]);
+    month = Number(match[2]);
+    year = Number(match[3]);
+  }
+
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (date.getUTCFullYear() !== year ||
+      date.getUTCMonth() !== month - 1 ||
+      date.getUTCDate() !== day) {
+    return null;
+  }
+  return date;
+}
+
+function isSkipToken(value) {
+  return ["-", "—", "skip", "none", "пропустить", "нет"].includes(String(value || "").trim().toLowerCase());
+}
+
+function locationsLine(locations, lang) {
+  const lines = [bt(lang, "bot.menu.cellAskLocation")];
+  locations.forEach((loc, i) => lines.push(`${i + 1}. ${loc.label || loc.name || loc.nameRu}`));
+  return lines.join("\n");
+}
+
+async function promptAddWorkspace(chatId, user, lang, state) {
+  const isAdmin = user.role === "admin";
+  const workspaces = await getWorkspaces(user);
+  if (workspaces.length === 0) {
+    clearMenuState(chatId);
+    await sendTelegramMessage(chatId, bt(lang, "bot.menu.noWorkspace"), {
+      reply_markup: mainKeyboard(lang, isAdmin),
+    });
+    return;
+  }
+  if (workspaces.length === 1) {
+    state.data.workspaceId = workspaces[0].id;
+    if (state.data.kind === "cellCulture") await finishCellCultureAdd(chatId, user, lang, state);
+    else await finishAdd(chatId, user, lang, state);
+    return;
+  }
+  state.workspaces = workspaces;
+  state.step = "add_ws";
+  await sendTelegramMessage(chatId, workspacesLine(workspaces, lang));
+}
+
+async function startAdd(chatId, lang, kind = "reagent") {
+  setMenuState(chatId, lang, "add_name", { kind });
+  const promptKey = kind === "cellCulture" ? "bot.menu.cellAskCulture" : "bot.menu.addAskName";
+  const params = kind === "cellCulture" ? {} : { type: typeLabel("reagent", lang) };
+  await sendTelegramMessage(chatId, bt(lang, promptKey, params), { reply_markup: addKeyboard(lang) });
 }
 
 async function finishAdd(chatId, user, lang, state) {
@@ -1005,12 +1067,49 @@ async function finishAdd(chatId, user, lang, state) {
   });
 
   clearMenuState(chatId);
-  await sendTelegramMessage(chatId, withLink(bt(lang, "bot.menu.addDone", {
+  const doneText = withLink(bt(lang, "bot.menu.addDone", {
     name,
     qty: quantity,
     unit,
     ws: ws ? wsName(ws, lang) : `#${workspaceId}`,
-  }), "reagent", record.id), { reply_markup: mainKeyboard(lang, user.role === "admin") });
+  }), "reagent", record.id);
+  await sendTelegramMessage(chatId, doneText + "\n\n" + bt(lang, "bot.menu.addDoneHint"), {
+    reply_markup: mainKeyboard(lang, user.role === "admin"),
+  });
+}
+
+async function finishCellCultureAdd(chatId, user, lang, state) {
+  const { culture, cell, passage, frozenAt, suppliedAt, sampleCount, locationId, workspaceId } = state.data;
+  const workspaces = await getWorkspaces(user);
+  const ws = workspaces.find((w) => w.id === workspaceId);
+
+  const record = await cellCultureSvc.create({
+    locationId,
+    cell,
+    culture,
+    passage,
+    frozenAt,
+    suppliedAt: suppliedAt || null,
+    sampleCount: sampleCount ?? null,
+    createdBy: user.id,
+    workspaceId,
+  }, user);
+
+  await logAudit(user.id, "cell_culture", record.id, "CREATE", {
+    culture,
+    cell,
+    passage,
+    locationId,
+    workspaceId,
+    source: "telegram_bot",
+  });
+
+  clearMenuState(chatId);
+  await sendTelegramMessage(chatId, withLink(bt(lang, "bot.menu.cellAddDone", {
+    culture,
+    cell,
+    ws: ws ? wsName(ws, lang) : `#${workspaceId}`,
+  }), "cellCulture", record.id), { reply_markup: mainKeyboard(lang, user.role === "admin") });
 }
 
 // ── /orders → new order wizard ────────────────────────────
@@ -1235,7 +1334,11 @@ async function handleMenuAction(action, chatId, user, lang) {
       return true;
 
     case "addReagent":
-      await startAdd(chatId, lang);
+      await startAdd(chatId, lang, "reagent");
+      return true;
+
+    case "addCellCulture":
+      await startAdd(chatId, lang, "cellCulture");
       return true;
 
     case "edit":
@@ -1351,10 +1454,16 @@ async function handleMenuStep(chatId, text, user, lang) {
     return true;
   }
 
-  // ── add: reagent / consumable ─────────────────────────
+  // ── add: reagent / cell culture ───────────────────────
   if (state.step === "add_name") {
     if (value.length < 2 || value.length > 200) {
       await sendTelegramMessage(chatId, bt(lang, "bot.menu.badName"));
+      return true;
+    }
+    if (state.data.kind === "cellCulture") {
+      state.data.culture = value;
+      state.step = "add_cc_cell";
+      await sendTelegramMessage(chatId, bt(lang, "bot.menu.cellAskCell"));
       return true;
     }
     state.data.name = value;
@@ -1381,24 +1490,7 @@ async function handleMenuStep(chatId, text, user, lang) {
       return true;
     }
     state.data.unit = value;
-
-    const workspaces = await getWorkspaces(user);
-    if (workspaces.length === 0) {
-      clearMenuState(chatId);
-      await sendTelegramMessage(chatId, bt(lang, "bot.menu.noWorkspace"), {
-        reply_markup: mainKeyboard(lang, isAdmin),
-      });
-      return true;
-    }
-    if (workspaces.length === 1) {
-      state.data.workspaceId = workspaces[0].id;
-      await finishAdd(chatId, user, lang, state);
-      return true;
-    }
-
-    state.workspaces = workspaces;
-    state.step = "add_ws";
-    await sendTelegramMessage(chatId, workspacesLine(workspaces, lang));
+    await promptAddWorkspace(chatId, user, lang, state);
     return true;
   }
 
@@ -1410,7 +1502,100 @@ async function handleMenuStep(chatId, text, user, lang) {
       return true;
     }
     state.data.workspaceId = workspaces[index - 1].id;
-    await finishAdd(chatId, user, lang, state);
+    if (state.data.kind === "cellCulture") await finishCellCultureAdd(chatId, user, lang, state);
+    else await finishAdd(chatId, user, lang, state);
+    return true;
+  }
+
+  // ── add: cell culture wizard steps ────────────────────
+  if (state.step === "add_cc_cell") {
+    if (!value || value.length > 100) {
+      await sendTelegramMessage(chatId, bt(lang, "bot.menu.cellBadCell"));
+      return true;
+    }
+    state.data.cell = value;
+    state.step = "add_cc_passage";
+    await sendTelegramMessage(chatId, bt(lang, "bot.menu.cellAskPassage"));
+    return true;
+  }
+
+  if (state.step === "add_cc_passage") {
+    if (!value || value.length > 50) {
+      await sendTelegramMessage(chatId, bt(lang, "bot.menu.cellBadPassage"));
+      return true;
+    }
+    state.data.passage = value;
+    state.step = "add_cc_frozen";
+    await sendTelegramMessage(chatId, bt(lang, "bot.menu.cellAskFrozenAt"));
+    return true;
+  }
+
+  if (state.step === "add_cc_frozen") {
+    const date = parseBotDate(value);
+    if (!date) {
+      await sendTelegramMessage(chatId, bt(lang, "bot.menu.cellBadDate"));
+      return true;
+    }
+    state.data.frozenAt = date;
+    state.step = "add_cc_supplied";
+    await sendTelegramMessage(chatId, bt(lang, "bot.menu.cellAskSuppliedAt"));
+    return true;
+  }
+
+  if (state.step === "add_cc_supplied") {
+    let date = null;
+    if (!isSkipToken(value)) {
+      date = parseBotDate(value);
+      if (!date) {
+        await sendTelegramMessage(chatId, bt(lang, "bot.menu.cellBadDate"));
+        return true;
+      }
+    }
+    state.data.suppliedAt = date;
+    state.step = "add_cc_samples";
+    await sendTelegramMessage(chatId, bt(lang, "bot.menu.cellAskSampleCount"));
+    return true;
+  }
+
+  if (state.step === "add_cc_samples") {
+    let sampleCount = null;
+    if (!isSkipToken(value)) {
+      if (!/^\d+$/.test(value)) {
+        await sendTelegramMessage(chatId, bt(lang, "bot.menu.cellBadSampleCount"));
+        return true;
+      }
+      sampleCount = Number(value);
+    }
+    state.data.sampleCount = sampleCount;
+
+    const locations = await locationSvc.getSelectableOptions(user, lang);
+    if (locations.length === 0) {
+      clearMenuState(chatId);
+      await sendTelegramMessage(chatId, bt(lang, "bot.menu.cellNoLocations"), {
+        reply_markup: mainKeyboard(lang, isAdmin),
+      });
+      return true;
+    }
+    if (locations.length === 1) {
+      state.data.locationId = locations[0].id;
+      await promptAddWorkspace(chatId, user, lang, state);
+      return true;
+    }
+    state.locations = locations;
+    state.step = "add_cc_location";
+    await sendTelegramMessage(chatId, locationsLine(locations, lang));
+    return true;
+  }
+
+  if (state.step === "add_cc_location") {
+    const index = parseInt(value, 10);
+    const locations = state.locations || [];
+    if (isNaN(index) || index < 1 || index > locations.length) {
+      await sendTelegramMessage(chatId, bt(lang, "bot.menu.cellBadLocation"));
+      return true;
+    }
+    state.data.locationId = locations[index - 1].id;
+    await promptAddWorkspace(chatId, user, lang, state);
     return true;
   }
 
@@ -1734,7 +1919,6 @@ async function handleSearch(chatId, query, user, lang) {
   const lines = [bt(lang, "bot.search.title", { query })];
 
   if (results.reagents.length > 0) {
-    lines.push("\n" + bt(lang, "bot.search.reagents"));
     for (const r of results.reagents) lines.push(reagentSearchLine(r, lang));
   }
   if (results.protocols.length > 0) {
@@ -1894,7 +2078,6 @@ async function handleFind(chatId, query, user, lang) {
   const lines  = [bt(lang, "bot.find.title", { query: q })];
 
   if (reagents.length > 0) {
-    lines.push("\n" + bt(lang, "bot.find.reagents"));
     reagents.forEach((r) => {
       lines.push(`${reagentSearchLine(r, lang)}: ${detail(
         r.catalogNumber,
@@ -2266,6 +2449,6 @@ module.exports = {
   unlinkAccount,
   syncTelegramCommands,
   buildBatchChange,
-  editTypeLabel,
+  editWorkspaceSuffix,
   stateParams,
 };

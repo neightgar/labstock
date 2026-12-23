@@ -76,11 +76,11 @@ async function findById(id, user = null) {
 }
 
 async function create(data, user = null) {
-  const { locationId, createdBy, ...rest } = data;
+  const { locationId, createdBy, workspaceId, ...rest } = data;
   const payload = {
     ...rest,
     location:  { connect: { id: Number(locationId) } },
-    workspace: { connect: { id: resolveWorkspaceId(data, user) } },
+    workspace: { connect: { id: resolveWorkspaceId({ workspaceId }, user) } },
     creator:   { connect: { id: Number(createdBy) } },
   };
   return prisma.cellCulture.create({ data: payload, include: INCLUDE });

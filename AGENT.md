@@ -199,6 +199,7 @@ Before writing a file from scratch, check if an analog exists in `~/Projects/hom
 ## Git & Release Workflow
 
 * Never run `git push` without a separate, explicit instruction from the user (e.g. “push it”, «выложи на GitHub») — edit and commit locally only
+* An explicit push instruction (“запушь”, “push it”, «выложи на GitHub») also means bumping the patch version before pushing: `1.1.0 → 1.1.1`, `1.1.3 → 1.1.4` (update `version` in `package.json` and the root `version` in `package-lock.json`, commit the bump, then push). Bump major/minor only if the user explicitly asks; without a push command, do not change the version
 * Keep history logical: one commit per coherent change set, conventional messages (`feat(scope): …`, `fix(scope): …`) with a short body describing the important details
 * Never commit secrets or runtime data: `.env`, `data/*.db*`, `uploads/`, `backups/` are ignored — check with `git check-ignore` before committing
 * Schema changes ship with their migration in the same commit; the Docker entrypoint applies pending migrations on start (`prisma migrate deploy`)

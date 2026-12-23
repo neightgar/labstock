@@ -557,12 +557,19 @@ function searchUrl(query) {
   return base ? `${base}?q=${encodeURIComponent(query)}` : "";
 }
 
+/** Label shown in parentheses: "reagent" or "reagent · workspace" for admins. */
+function editTypeLabel(item, lang, showWorkspace = false) {
+  const type = typeLabel(item.entityType, lang);
+  if (!showWorkspace || !item.workspace) return type;
+  return `${type} · ${wsName(item.workspace, lang)}`;
+}
+
 /** Template params for the "current state" prompt. */
-function stateParams(item, lang) {
+function stateParams(item, lang, { showWorkspace = false } = {}) {
   const mode = item.trackingMode === "PACKAGE" ? "PACKAGE" : "CONTENT";
   return {
     name: getName(item, lang),
-    type: typeLabel(item.entityType, lang),
+    type: editTypeLabel(item, lang, showWorkspace),
     qty:  item.quantity,
     unit: item.unit,
     mode: bt(lang, `reagents.mode.${mode}`),
@@ -579,6 +586,7 @@ async function searchEditableItems(query, wsFilter, limit = 10) {
     select: {
       id: true, nameRu: true, nameEn: true, casNumber: true, quantity: true, unit: true,
       trackingMode: true, workspaceId: true, expiryDate: true, receivedDate: true,
+      workspace: { select: { id: true, nameRu: true, nameEn: true } },
       batches: { orderBy: [{ expiryDate: "asc" }, { id: "asc" }] },
     },
     orderBy: { nameRu: "asc" },
@@ -658,6 +666,8 @@ async function handleEditStep(chatId, text, user, lang) {
   const sess = editSessions.get(String(chatId));
   if (!sess) return false;
 
+  const showWorkspace = user?.role === "admin";
+
   if (text === "/cancel") {
     clearEditSession(chatId);
     await sendTelegramMessage(chatId, bt(lang, "bot.edit.cancelled"));
@@ -683,7 +693,7 @@ async function handleEditStep(chatId, text, user, lang) {
     if (candidates.length === 1) {
       sess.selected = candidates[0];
       sess.step = "change";
-      await sendTelegramMessage(chatId, bt(lang, "bot.edit.currentState", stateParams(candidates[0], lang)));
+      await sendTelegramMessage(chatId, bt(lang, "bot.edit.currentState", stateParams(candidates[0], lang, { showWorkspace })));
       return true;
     }
 
@@ -691,7 +701,7 @@ async function handleEditStep(chatId, text, user, lang) {
     sess.step = "select";
     const lines = [bt(lang, "bot.edit.multipleFound")];
     candidates.forEach((c, i) => {
-      lines.push(`${i + 1}. ${getName(c, lang)} — ${c.quantity} ${c.unit} (${typeLabel(c.entityType, lang)})`);
+      lines.push(`${i + 1}. ${getName(c, lang)} — ${c.quantity} ${c.unit} (${editTypeLabel(c, lang, showWorkspace)})`);
     });
     lines.push(bt(lang, "bot.edit.enterNumber"));
     await sendTelegramMessage(chatId, lines.join("\n"));
@@ -707,7 +717,7 @@ async function handleEditStep(chatId, text, user, lang) {
     }
     sess.selected = sess.candidates[n - 1];
     sess.step = "change";
-    await sendTelegramMessage(chatId, bt(lang, "bot.edit.currentState", stateParams(sess.selected, lang)));
+    await sendTelegramMessage(chatId, bt(lang, "bot.edit.currentState", stateParams(sess.selected, lang, { showWorkspace })));
     return true;
   }
 
@@ -747,7 +757,7 @@ async function handleEditStep(chatId, text, user, lang) {
         unit:     sess.selected.unit,
       }));
     } catch (err) {
-      await sendTelegramMessage(chatId, err.message + "\n" + bt(lang, "bot.edit.currentState", stateParams(sess.selected, lang)));
+      await sendTelegramMessage(chatId, err.message + "\n" + bt(lang, "bot.edit.currentState", stateParams(sess.selected, lang, { showWorkspace })));
     }
     return true;
   }
@@ -776,7 +786,7 @@ async function handleEditStep(chatId, text, user, lang) {
     } catch (err) {
       await sendTelegramMessage(chatId, err.message);
       sess.step = "change";
-      await sendTelegramMessage(chatId, bt(lang, "bot.edit.currentState", stateParams(sess.selected, lang)));
+      await sendTelegramMessage(chatId, bt(lang, "bot.edit.currentState", stateParams(sess.selected, lang, { showWorkspace })));
     }
     return true;
   }
@@ -2256,4 +2266,6 @@ module.exports = {
   unlinkAccount,
   syncTelegramCommands,
   buildBatchChange,
+  editTypeLabel,
+  stateParams,
 };
